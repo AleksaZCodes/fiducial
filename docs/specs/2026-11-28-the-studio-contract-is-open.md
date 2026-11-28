@@ -129,7 +129,7 @@ Each ends with passing tests, `fid context --check`, `fid docs --check`, and a
 | O4 | Schemas for every declaration, with freshness tests | `fid studio schema <each>` and a stale-copy test per schema |
 | O5 | `[[studio.editors]]`, `/api/coverage`, `fid studio coverage`, the built-in coverage test, the doctor warning | removing one editor entry fails the test, naming the declaration |
 | O6 | Extension manifest format and `/api/extensions` | a fixture extension is listed; a malformed one is reported, not dropped |
-| O7 | `/api/content-model`; `derive-cms.mjs` reads it | the three derived editor configs are byte-identical before and after |
+| O7 | `/api/content-model`, covering every editor and variation: `keystatic`, `tina`, `pages`; local and `github` storage; one or many locales; collections, singletons, press, messages and settings; every field kind. `derive-cms.mjs` reads it | the three derived editor configs are byte-identical before and after; a fixture per editor and storage variation parses to the same normalised model |
 | O8 | The `assets` capability (phase 1b of the workbench plan); content field kind `media` resolves to a declared asset id | as in that plan |
 | O9 | Per-pull-request previews in `deploy`: a CI step uploads a preview version and reports its URL as a GitHub deployment | a fixture workflow derives; the URL is read back through the GitHub API in a test against a mock |
 | O10 | The private workbench editor embedded in `fid` and served on loopback (phase 2 of the workbench plan) | CSP asserted; zero outbound requests in a browser test with the network blocked |
