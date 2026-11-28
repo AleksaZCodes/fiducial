@@ -23,6 +23,7 @@ private. Edit the substance here; edit dates and status there.
 - [`ideas.md`](ideas.md): sparks not yet promoted to a spec or a task
 - [`questions.md`](questions.md): open questions and current thinking
 - [`progress.md`](progress.md): what each release moved, against the open tasks
+- [`workbench.md`](workbench.md): the private document workbench: what agents may run and must never read
 
-Last synced: 2026-11-15. The sync is by hand until
+Last synced: 2026-11-28. The sync is by hand until
 `fid notebook` exists (see `progress.md`, Next).

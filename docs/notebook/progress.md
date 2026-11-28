@@ -2,6 +2,14 @@
 
 *What each release moved, against the open Fiducial tasks. Newest first.*
 
+## Unreleased · 2026-11-28
+
+- Phase 1 of the private document workbench: a session workspace that is wiped
+  however it ends, the declaration gate that is the only way anything reaches
+  production, its signature verified in Rust and in Node, the guards and agent
+  rules, and `@fiducial/assets`, one asset model for images, video, public
+  documents and declared previews. See `workbench.md`.
+
 ## 0.32.0 · 2026-11-16
 
 - Capabilities name the vendor skills they need (shadcn for UI, Cloudflare for

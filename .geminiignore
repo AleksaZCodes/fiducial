@@ -1,0 +1,5 @@
+# fiducial-workbench:begin
+fiducial-workbench-*/
+.fiducial-workbench/
+*.fid-session
+# fiducial-workbench:end
