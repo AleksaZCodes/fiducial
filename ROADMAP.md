@@ -795,6 +795,11 @@ standard is a derived, gated projection of it**, never a second declaration.
 
 ### Studio — the workbench — *built; live GitHub untested* ✅
 
+> **2026-11-28:** the Studio client moved out of this repository and is developed
+> separately. This repository keeps `fid studio`, the open contract every client
+> uses (`docs/specs/2026-11-28-the-studio-contract-is-open.md`). The record below
+> is what was built here before the move.
+
 The platform has no surface a person can look at. Everything is a command on a
 laptop, which cannot be used from a phone, a browser session or a tool with no
 terminal. This item is that surface: a **workbench that edits Fiducial's own

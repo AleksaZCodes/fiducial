@@ -484,15 +484,13 @@ struct State {
     app: Option<PathBuf>,
 }
 
-/// Where the built app is. An explicit `--app`, then `FID_STUDIO_APP`, then the
-/// two places a build lands: installed as `@fiducial/studio`, or built in this
-/// repository's workspace.
-fn find_app(root: &Path, explicit: Option<PathBuf>) -> Option<PathBuf> {
+/// Where a built client is: an explicit `--app`, then `FID_STUDIO_APP`. No
+/// client ships with this repository; the contract is what it owns.
+fn find_app(_root: &Path, explicit: Option<PathBuf>) -> Option<PathBuf> {
     let from_env = std::env::var_os("FID_STUDIO_APP").map(PathBuf::from);
-    let mut candidates: Vec<PathBuf> = explicit.into_iter().chain(from_env).collect();
-    candidates.push(root.join("node_modules/@fiducial/studio/dist"));
-    candidates.push(root.join("packages/studio/dist"));
-    candidates
+    explicit
+        .into_iter()
+        .chain(from_env)
         .into_iter()
         .find(|d| d.join("index.html").is_file())
 }
@@ -548,7 +546,7 @@ fn handle(mut stream: TcpStream, st: Arc<State>) {
                 &mut stream,
                 404,
                 "text/plain",
-                b"Studio's app is not built here. Build packages/studio, or pass --app <dir>.",
+                b"No Studio client is served here. Pass --app <dir> or set FID_STUDIO_APP; the API works without one.",
             ),
         };
     }
@@ -709,7 +707,7 @@ pub fn serve(port: u16, app: Option<PathBuf>) -> Result<()> {
             dir.display()
         ),
         None => println!(
-            "Studio source on http://{addr}/  ·  token {}\nThe app is not built (packages/studio, or --app <dir>); the API works without it.",
+            "Studio source on http://{addr}/  ·  token {}\nNo client is served (pass --app <dir> or set FID_STUDIO_APP); the API works without one.",
             st.token
         ),
     }
@@ -867,28 +865,5 @@ mod tests {
         assert!(call("GET", "/declarations", false, &h, "").contains("<p>studio</p>"));
         assert!(call("GET", "/missing.js", false, &h, "").starts_with("HTTP/1.1 404"));
         assert!(call("GET", "/..%2Fa.toml", false, &h, "").starts_with("HTTP/1.1 404"));
-    }
-
-    /// The schemas the app bundles must be the ones the CLI parses with.
-    #[test]
-    fn the_bundled_schemas_are_current() {
-        for name in SCHEMAS {
-            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-                "../../packages/studio/src/schemas/{name}.schema.json"
-            ));
-            let committed: Value =
-                serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-                    panic!(
-                        "{} is missing: run `fid studio schema {name}`",
-                        path.display()
-                    )
-                }))
-                .unwrap();
-            assert_eq!(
-                committed,
-                named_schema(name).unwrap(),
-                "packages/studio/src/schemas/{name}.schema.json is stale: run `fid studio schema {name} > packages/studio/src/schemas/{name}.schema.json`"
-            );
-        }
     }
 }
