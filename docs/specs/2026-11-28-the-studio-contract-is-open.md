@@ -1,4 +1,4 @@
-# The Studio contract is open; the clients are not this repository's business
+# `fid studio` is an open contract; this repository ships no client
 
 **Date:** 2026-11-28
 **Status:** accepted
@@ -14,7 +14,7 @@ scaffolded `--shape site` product in a real browser:
 
 | Found | Evidence |
 |---|---|
-| A product cannot run Studio | `@fiducial/studio` is `private`, so `fid studio` in a product prints "Studio's app is not built here" |
+| A product cannot run a client | `fid studio` serves only the contract and found no client to serve, and printed "not built here" |
 | Preview shows a blank frame for every Next product | the derived headers send `frame-ancestors 'none'` and `X-Frame-Options: DENY`; the browser refuses `http://localhost:3000/` inside Studio |
 | Starting the content editor dirties the repository | Next rewrites `apps/cms/tsconfig.json` (`allowJs`, `.next/dev/types/**`) and writes `apps/web/AGENTS.md` and `apps/cms/AGENTS.md` on first `dev` |
 | The editable file list offers platform-owned files | `.agents/skills/fiducial-*/SKILL.md` is listed although `fid upgrade` overwrites it |
@@ -22,17 +22,13 @@ scaffolded `--shape site` product in a real browser:
 | Nothing says when a declaration has no editor | `thesis.toml`, `protocol.toml`, `monitoring.toml`, `design-system.md` and the pipelines have no schema; a new capability can add a declaration that no client can edit, silently |
 | The content model is read twice | `derive-cms.mjs` turns `content.toml`, `press/`, `messages/` and `settings.json` into three editor configs; a client that wants the same model must reimplement that reading |
 
-The owner's direction: Studio becomes a separately developed product with its
-own licence, hosted, with projects, controlled through GitHub. Products still use
-it, and it must stay in step with the platform. Any capability or product can
-extend it, and it must notice when the platform has grown something it cannot
-edit yet.
+A client of this contract (a hosted app, a desktop tool, an editor extension) can be built by anyone and developed on its own terms. This repository's job is the contract: versioned, tested and complete enough that every capability a product has is editable.
 
 ## Decision
 
 **This repository owns the contract, and only the contract.** Everything a
 client needs to edit a product is open, versioned and tested here. No
-client's code, plans or hosting lives here.
+client's code lives here.
 
 1. **The contract is versioned.** `GET /api/contract` returns
    `{ version, fid_version, routes, schemas, extensions }`. A client refuses a
@@ -89,11 +85,7 @@ client's code, plans or hosting lives here.
 
 ## Why not the alternatives
 
-- **Keep the client in this repository.** It would be MIT like everything here,
-  which the owner does not want for the product, and a public client invites
-  products to fork it rather than extend it.
-- **Embed a client in `fid`.** The binary is MIT; embedding makes the client MIT
-  too.
+- **Ship a client in this repository.** A bundled client would be the one clients are measured against, and the contract would bend to it.
 - **Let each client re-read the content files.** That is the second
   declaration of the content model this platform exists to remove.
 - **Proxy the dev server through `fid studio` to dodge the frame headers.**
@@ -103,17 +95,13 @@ client's code, plans or hosting lives here.
 
 ## Consequences
 
-- `packages/studio` leaves this repository once its replacement exists. It was
-  published here under MIT from 2026-11-16; those versions stay MIT, and removing
-  the directory does not change that.
-- A client can be closed while every product stays editable by anyone willing to
-  write a client: the contract, schemas, coverage and extension format are open.
+- Any client can be written against the contract; none is privileged. The contract, schemas, coverage and extension format are open.
 - A capability author now has one more thing to declare. The test makes it
   impossible to forget.
 
 ## What this deliberately does not do
 
-It does not specify any client's interface, hosting, accounts or licence. It
+It does not specify any client's interface, hosting or accounts. It
 does not add a server-side store: the contract still edits files.
 
 ## Work packages (open side)

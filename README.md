@@ -14,13 +14,7 @@ that normally needs a team, by one person working with agents.
 Not by working harder at each domain. By deleting the work that exists only
 because the domains don't talk to each other.
 
-Where it is going: one place where every project built with code lives and is
-seen whole, with a **workbench** over it: a dashboard of what is declared and
-stale, editors generated from the declarations' own schemas, the content editor
-one click away behind a GitHub sign-in, and a drag-and-drop UI editor that
-writes real code. The platform's job is to make every declaration a typed file
-such a workbench can read and write. That layer is not built yet; see *Studio*
-in [`ROADMAP.md`](./ROADMAP.md).
+The platform's job is to make every declaration a typed file that any editor, client or agent can read and write; `fid studio` serves that as a local contract.
 
 ---
 
@@ -80,7 +74,7 @@ fid add capability hardware   # one declaration → case, board, schematic, BOM,
 fid add capability firmware-rp2040
 fid derive                    # run every pipeline, hash every output
 fid dash                      # roadmap, decisions, CI, pipelines, freshness
-fid studio                    # the workbench: edit declarations in a browser, preview the app
+fid studio                    # serve the editing contract for a client (a browser, a desktop tool)
 ```
 
 Declare the product once, in `hardware/product.toml`: its outline, its parts,

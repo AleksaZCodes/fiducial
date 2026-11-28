@@ -32,8 +32,8 @@ Amend the order and the shape, not the principles.
    components as scoped templates. `media:push` and the CMS image pickers refuse
    undeclared files. A `[guard]` rule that blocks Bash touching session paths.
    Version bump and release through the normal lockstep.
-2. **Phase 2, workbench core, as a Studio pane.** Import, block editing,
-   variants, personal exports and template previews run behind Studio's token
+2. **Phase 2, workbench core, served by `fid`.** Import, block editing,
+   variants, personal exports and template previews run behind the contract's token
    and loopback server. The request flow uses the `email` and `botProtection`
    contracts. A webhook is a second `email`-shaped vendor, not a new mechanism.
 3. **Phase 3, engines as an optional capability** behind interfaces with a
@@ -47,7 +47,7 @@ Amend the order and the shape, not the principles.
   could not install, configure, doctor or gate it like everything else, which is
   the drift this platform exists to remove.
 - **Build the editor first, as brief.** It would add a server whose security
-  rules duplicate Studio's.
+  rules duplicate the contract server's.
 
 ## Consequences
 

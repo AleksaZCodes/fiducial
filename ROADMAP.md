@@ -790,65 +790,8 @@ standard is a derived, gated projection of it**, never a second declaration.
 | `design/tokens.json` (DTCG) and `design/registry.json` (shadcn theme) derived beside `tokens.css`; `[design.registries]` written into `components.json`; verified with `shadcn build`/`add` and Style Dictionary | ✅ 0.33.0 |
 | The product's *adapted components* and the stylesheets they are drawn with published in the same registry (`registry:ui` items read from `apps/web/src/components/ui`, a `system` item for `tokens.css` and `marks.css`), plus a `base` item (shadcn's `registry:base`, "a complete design system base") that pulls in all of it, so a second product runs `shadcn add @product/base` (or `owner/repo/base` from a public GitHub repo, the root `registry.json` being read directly with nothing to host) and has no need of `fid`. A component that imports something the registry does not carry is left out and said so. Installing `@product/base` into a product with none of it is run in CI. Open: whether the chamfer corner can ship as a `registry:style`; not tested | ✅ 0.34.0, except the chamfer style |
 | **Works anywhere, with no `fid`.** The exports are plain files any host can serve (a static site, a GitHub repo, a Worker) and any sandbox can install from with the open `shadcn` CLI, which is how a Claude Design project or a fresh agent gets the whole system. A static HTML export was considered and dropped: the registry plus Tailwind v4's CSS-first `@theme` already styles any page. **Google DESIGN.md export/import was dropped from the priorities (2026-11-16):** the format is alpha and Claude Design is reached through `DesignSync`, below. It can return if the format stabilises and a consumer needs it | ✅ for the registry; DESIGN.md dropped |
-| **Claude Design round trip, via `DesignSync`.** The product's components and tokens pushed to a claude.ai design-system project, and changes pulled back, incrementally and one component at a time. `DesignSync` only runs under the `/design-sync` skill, which the person starts after `/design-login`, so the platform's part is to *produce* what that skill uploads: one preview HTML per component with the first-line `<!-- @dsCard group="…" -->` marker, derived from the registry source and gated by `fid derive --check`. Standalone Claude Design closes on 2026-12-14 and moves into Claude, so the target must be re-checked when the work starts. Not built; cannot be verified in a session without `/design-login` | ⬜ next after Studio |
+| **Claude Design round trip, via `DesignSync`.** The product's components and tokens pushed to a claude.ai design-system project, and changes pulled back, incrementally and one component at a time. `DesignSync` only runs under the `/design-sync` skill, which the person starts after `/design-login`, so the platform's part is to *produce* what that skill uploads: one preview HTML per component with the first-line `<!-- @dsCard group="…" -->` marker, derived from the registry source and gated by `fid derive --check`. Standalone Claude Design closes on 2026-12-14 and moves into Claude, so the target must be re-checked when the work starts. Not built; cannot be verified in a session without `/design-login` | ⬜ |
 | Registry namespaces for the product's own blocks (`@product/pricing`), one block per marketing section, installable into any product | ⬜ |
-
-### Studio — the workbench — *built; live GitHub untested* ✅
-
-> **2026-11-28:** the Studio client moved out of this repository and is developed
-> separately. This repository keeps `fid studio`, the open contract every client
-> uses (`docs/specs/2026-11-28-the-studio-contract-is-open.md`). The record below
-> is what was built here before the move.
-
-The platform has no surface a person can look at. Everything is a command on a
-laptop, which cannot be used from a phone, a browser session or a tool with no
-terminal. This item is that surface: a **workbench that edits Fiducial's own
-declarations, with no AI in it**. AI is optional, and the workbench stands
-without it.
-
-- **Dashboard:** `fid dash`, `fid doctor` and freshness as a page: what is
-  declared, what is stale, what a derive would change, what CI says.
-- **Editors over the declarations, generated from their schemas.** Every
-  declaration is typed in Rust already (`serde`), so a JSON Schema per
-  declaration drives a form for it; writes go back to the TOML with comments
-  kept. A new declaration gets an editor for free instead of a hand-built UI.
-- **Open the content editor in one click** (Tina or Keystatic over the
-  repository), signed in with **GitHub OAuth**, saving as commits or pull
-  requests. This is the hosted-editing item (task: Keystatic GitHub mode, Tina
-  Cloud, the GitHub App), which belongs here because a person with no laptop is
-  the case it exists for.
-- **Block diagrams that are real.** A diagram of how a product looks and works
-  is a *declaration* a generator consumes (topology, flows, page structure),
-  not a picture kept beside the code and sometimes read. Editing the diagram
-  edits the declaration; `fid derive` writes the code. `topology.toml` is the
-  first one that works this way.
-- **Drag-and-drop UI over real code.** The UI is composed from shadcn blocks
-  and registries, and the editor writes the actual component source into the
-  product, which is then ordinary code the product owns. It is Fiducial's,
-  not a third-party CMS's: it must not require one. Candidates to evaluate
-  before building (not yet checked): Puck, Craft.js, GrapesJS.
-
-**Scoped 2026-11-16 into slices, each usable on its own.** Studio is a static
-app that edits a product through a *source*: `fid studio` over loopback (files
-on disk) or GitHub's API (no laptop). It asks a source what it `can` do rather
-than which kind it is, so a third source needs no UI change. The app is
-`packages/studio`: Vite, React, Tailwind v4 and the **shadcn CLI's own
-components**, unmodified beyond the import path.
-
-| Slice | State |
-|---|---|
-| **1. The contract.** `fid studio` serves a token-guarded loopback API (dash, files, schema, derive, dev server); `fid studio schema` emits a JSON Schema for `fiducial.toml` generated from the Rust types the CLI parses with, and a test fails if the copy bundled in the app drifts | ✅ 0.35.0 |
-| **2. The workbench.** Dashboard, schema-generated forms over `fiducial.toml` that patch the TOML text so comments and order survive, a raw editor for any text file, and the **Preview pane**: start the product's dev server from the page and see it in an iframe at phone, tablet or desktop width, with its log. Driven in a real browser | ✅ 0.35.0 |
-| **3. GitHub mode.** Read and save through the REST API, with **sign-in through a small Worker** (`packages/studio/worker`: holds the OAuth client secret, returns the token in the URL fragment, allowlists where it may return, binds `state` to the browser) or a pasted fine-grained token. Edits can be **commits**, or accumulate on a `studio/…` branch and become **one pull request**. The content editor the product declares is one click away (Pages CMS, hosted or local Keystatic, Tina). Tested against a mock GitHub in a real browser and by unit tests (28 for the source, Worker and editor logic); **not yet run against live GitHub or a deployed Worker** | ✅ 0.36.0, live GitHub untested |
-| **Hosted preview.** Over GitHub there is no machine to run a dev server, so the Preview pane defaults to the deployed site (`[brand] domain`, else `[deploy] route`) and remembers an override. A site that sends `X-Frame-Options` or a strict `frame-ancestors` cannot be framed. Open: a per-pull-request preview URL from the deploy capability | ✅ 0.36.0 for the deployed site, per-PR previews ⬜ |
-| **4. Diagrams as declarations.** The topology drawn from `topology.toml` as nodes, buses and wires, **edited by changing the file**: add, rename, wire and delete, with every reference kept consistent (a rename rewrites the systems and buses that name the node; a new MCU names its firmware and joins a system, and its generated tables are added to `pipelines/topology.toml`, because `fid derive` rejects a topology whose outputs are not listed). Forms come from a JSON Schema of the declaration generated from the Rust types (`fid studio schema topology`). Positions are computed, never saved, so nothing can drift. A **Derive** button runs the declaration's own rules and writes the firmware tables. Verified in a real browser against a scaffolded product, then `fid derive --check` | ✅ 0.36.0 |
-| **5. Drag-and-drop pages over real code.** A page is an ordinary TSX file returning a list of components; Studio parses it with a real parser (Babel) and every drag, drop, reorder, removal and prop edit **patches that source text**, so the file stays the product's own code and nothing is stored elsewhere. The palette is read from the product's `components/blocks/` and the design system's `sections.tsx` (props discovered from the TypeScript types, doc comments shown); imports are added, joined and pruned; a block's own content, expressions and page code are moved but never rewritten. Touch, mouse and keyboard drag (dnd-kit). **Puck, Craft.js and GrapesJS were evaluated and not used:** each keeps the page as its own JSON tree rendered at run time, which is the third-party-format lock-in this was meant to avoid. Verified in a real browser against the platform's real `sections.tsx`. Open: installing a block from a shadcn registry from the palette (`shadcn add`), editing a block's children, a live canvas rather than a list (the Preview pane shows the running page beside it) | ✅ 0.37.0, registry install and WYSIWYG canvas ⬜ |
-| Forms for the remaining declarations: `fiducial.toml` and the topology have schemas; `design-system.md` (Markdown with TOML blocks), `thesis.toml`, `protocol.toml` and the pipelines do not yet. A new declaration gets a form by adding its name to `SCHEMAS` in `studio.rs` | 🟡 |
-
-Built by the owner on top of the platform, which is why the platform's job is
-the declarations, their schemas, and the exports above: every one of them is a
-file a workbench can read and write. The `fid` CLI stays the contract and the
-workbench a client of it.
 
 ### The Studio contract — *multiplying* ⬜
 
@@ -857,7 +800,7 @@ contract and nothing about any client. Versioned routes, remote origins with
 Private Network Access, a schema for every declaration, an editor or a named gap
 for every declaration (`fid studio coverage`), product-owned extensions, the
 content model as data, and Preview framing in development for every framework.
-Packages O1–O11 and their acceptance: `docs/specs/2026-11-28-the-studio-contract-is-open.md`.
+Packages O1–O13 and their acceptance: `docs/specs/2026-11-28-the-studio-contract-is-open.md`.
 
 ### The private workbench and public assets — *terminal, privacy-critical* 🟡
 
@@ -871,7 +814,7 @@ run and must never read: `docs/notebook/workbench.md`.
 |---|---|---|
 | **1. Zones and gate** | Session workspace that is wiped however it ends (`fiducial-declare`); agent rules, deny rules, ignore rules and a pre-commit guard (`fid workbench setup`); Ed25519 declaration with the key in the OS keychain, verified in Rust (`fid declare verify`, `check`) and in Node for the CMS ingest; `fid declare add` for ordinary public files; `@fiducial/assets`, the asset model for image, video, public document and declared preview, with a React adapter and plain HTML. **Not built:** the keychain adapter has never run against a real `secret-tool` or `security` (only against a fake runner), Windows has no key store, and `fid derive` does not yet derive `assets.manifest.json` or gate on `declared/` (CI runs `fid declare check` instead) | ✅ |
 | **1b. Make phase 1 native to the platform** | An `assets` capability with a `[assets]` block and a pipeline that verifies `declared/` and derives `assets.manifest.json`; `fid doctor` and `fid dash` checks; Svelte and Astro components as scoped templates; `media:push` and the CMS pickers refuse undeclared files; a `[guard]` rule for session paths; release bump. See `docs/specs/2026-11-28-the-workbench-follows-the-platforms-shapes.md` | ⬜ next |
-| **2. Workbench core, no machine learning** | Served by `fid` on loopback, embedded in the binary, never by a Studio client (`2026-11-28-the-studio-contract-is-open.md`, O10): import, manual block editing, language variants, personal exports, template-rendered previews, declaration. The request flow uses the `email` and `botProtection` contracts | ⬜ |
+| **2. Workbench core, no machine learning** | Served by `fid` on loopback, embedded in the binary, never by a client (`2026-11-28-the-studio-contract-is-open.md`, O10): import, manual block editing, language variants, personal exports, template-rendered previews, declaration. The request flow uses the `email` and `botProtection` contracts | ⬜ |
 | **3. Engines worker** | Layout, OCR, translation, inpainting and detection behind interfaces, as an optional capability whose `none` refuses; Serbian transliteration reuses the `@fiducial/i18n` rule; the Serbian test set (at least 20 samples, diacritics scored apart) and the accuracy thresholds agreed then | ⬜ |
 | **4. Illustration briefs and editor refinements** | A brief with no private content that a person or Claude answers with an SVG, sanitised and checked for dimensions and contrast | ⬜ |
 
