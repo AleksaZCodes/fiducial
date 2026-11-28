@@ -793,14 +793,12 @@ standard is a derived, gated projection of it**, never a second declaration.
 | **Claude Design round trip, via `DesignSync`.** The product's components and tokens pushed to a claude.ai design-system project, and changes pulled back, incrementally and one component at a time. `DesignSync` only runs under the `/design-sync` skill, which the person starts after `/design-login`, so the platform's part is to *produce* what that skill uploads: one preview HTML per component with the first-line `<!-- @dsCard group="…" -->` marker, derived from the registry source and gated by `fid derive --check`. Standalone Claude Design closes on 2026-12-14 and moves into Claude, so the target must be re-checked when the work starts. Not built; cannot be verified in a session without `/design-login` | ⬜ |
 | Registry namespaces for the product's own blocks (`@product/pricing`), one block per marketing section, installable into any product | ⬜ |
 
-### The Studio contract — *multiplying* ⬜
+### The editing contract (`fid studio`) — *frozen* ✅
 
-Any client can edit a product through `fid studio`; this repository owns that
-contract and nothing about any client. Versioned routes, remote origins with
-Private Network Access, a schema for every declaration, an editor or a named gap
-for every declaration (`fid studio coverage`), product-owned extensions, the
-content model as data, and Preview framing in development for every framework.
-Packages O1–O13 and their acceptance: `docs/specs/2026-11-28-the-studio-contract-is-open.md`.
+`fid studio` serves a loopback editing API for a client, and a dev server can be
+framed by that client in development only (0.43.0). **No further work is planned
+here:** a client builds what it needs on its own side. See
+`docs/specs/2026-11-28-the-studio-contract-is-open.md`.
 
 ### The private workbench and public assets — *terminal, privacy-critical* 🟡
 
@@ -814,7 +812,7 @@ run and must never read: `docs/notebook/workbench.md`.
 |---|---|---|
 | **1. Zones and gate** | Session workspace that is wiped however it ends (`fiducial-declare`); agent rules, deny rules, ignore rules and a pre-commit guard (`fid workbench setup`); Ed25519 declaration with the key in the OS keychain, verified in Rust (`fid declare verify`, `check`) and in Node for the CMS ingest; `fid declare add` for ordinary public files; `@fiducial/assets`, the asset model for image, video, public document and declared preview, with a React adapter and plain HTML. **Not built:** the keychain adapter has never run against a real `secret-tool` or `security` (only against a fake runner), Windows has no key store, and `fid derive` does not yet derive `assets.manifest.json` or gate on `declared/` (CI runs `fid declare check` instead) | ✅ |
 | **1b. Make phase 1 native to the platform** | An `assets` capability with a `[assets]` block and a pipeline that verifies `declared/` and derives `assets.manifest.json`; `fid doctor` and `fid dash` checks; Svelte and Astro components as scoped templates; `media:push` and the CMS pickers refuse undeclared files; a `[guard]` rule for session paths; release bump. See `docs/specs/2026-11-28-the-workbench-follows-the-platforms-shapes.md` | ⬜ next |
-| **2. Workbench core, no machine learning** | Served by `fid` on loopback, embedded in the binary, never by a client (`2026-11-28-the-studio-contract-is-open.md`, O10): import, manual block editing, language variants, personal exports, template-rendered previews, declaration. The request flow uses the `email` and `botProtection` contracts | ⬜ |
+| **2. Workbench core, no machine learning** | Served by `fid` on loopback, embedded in the binary, never by a client (`2026-11-28-the-studio-contract-is-open.md`, decision 5): import, manual block editing, language variants, personal exports, template-rendered previews, declaration. The request flow uses the `email` and `botProtection` contracts | ⬜ |
 | **3. Engines worker** | Layout, OCR, translation, inpainting and detection behind interfaces, as an optional capability whose `none` refuses; Serbian transliteration reuses the `@fiducial/i18n` rule; the Serbian test set (at least 20 samples, diacritics scored apart) and the accuracy thresholds agreed then | ⬜ |
 | **4. Illustration briefs and editor refinements** | A brief with no private content that a person or Claude answers with an SVG, sanitised and checked for dimensions and contrast | ⬜ |
 

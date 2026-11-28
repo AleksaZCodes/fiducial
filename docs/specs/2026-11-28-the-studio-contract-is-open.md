@@ -1,126 +1,59 @@
-# `fid studio` is an open contract; this repository ships no client
+# `fid studio` is a frozen editing contract; this repository ships no client
 
 **Date:** 2026-11-28
 **Status:** accepted
-**Supersedes:** nothing (amends `2026-11-28-the-workbench-follows-the-platforms-shapes.md`: the private workbench's editor is served by `fid`, not by a Studio pane)
+**Supersedes:** nothing (amends `2026-11-28-the-workbench-follows-the-platforms-shapes.md`: the private workbench's editor is served by `fid`, not by a client)
 
 ---
 
 ## Context
 
-`fid studio` serves a token-guarded loopback API, and `packages/studio` is one
-client of it. An audit on 2026-11-28 ran that client against a freshly
-scaffolded `--shape site` product in a real browser:
+`fid studio` serves a token-guarded loopback API: the dashboard, files, a JSON
+Schema per declaration, derive, and the product's dev server. A client of it
+(a browser app, a desktop tool) is built outside this repository. An audit
+against a freshly scaffolded `--shape site` product found three defects that
+belong to the platform and not to any client:
 
 | Found | Evidence |
 |---|---|
-| A product cannot run a client | `fid studio` serves only the contract and found no client to serve, and printed "not built here" |
-| Preview shows a blank frame for every Next product | the derived headers send `frame-ancestors 'none'` and `X-Frame-Options: DENY`; the browser refuses `http://localhost:3000/` inside Studio |
+| A previewed product is blank in a frame | the derived headers send `frame-ancestors 'none'` and `X-Frame-Options: DENY`; the browser refuses `http://localhost:3000/` inside any workbench |
 | Starting the content editor dirties the repository | Next rewrites `apps/cms/tsconfig.json` (`allowJs`, `.next/dev/types/**`) and writes `apps/web/AGENTS.md` and `apps/cms/AGENTS.md` on first `dev` |
-| The editable file list offers platform-owned files | `.agents/skills/fiducial-*/SKILL.md` is listed although `fid upgrade` overwrites it |
-| The page picker mixes apps | it offers `apps/cms/src/app/keystatic/…/page.tsx` beside the site's pages |
-| Nothing says when a declaration has no editor | `thesis.toml`, `protocol.toml`, `monitoring.toml`, `design-system.md` and the pipelines have no schema; a new capability can add a declaration that no client can edit, silently |
-| The content model is read twice | `derive-cms.mjs` turns `content.toml`, `press/`, `messages/` and `settings.json` into three editor configs; a client that wants the same model must reimplement that reading |
-
-A client of this contract (a hosted app, a desktop tool, an editor extension) can be built by anyone and developed on its own terms. This repository's job is the contract: versioned, tested and complete enough that every capability a product has is editable.
+| `fid studio` found no client to serve | it looked for one inside this repository, which no longer ships one |
 
 ## Decision
 
-**This repository owns the contract, and only the contract.** Everything a
-client needs to edit a product is open, versioned and tested here. No
-client's code lives here.
-
-1. **The contract is versioned.** `GET /api/contract` returns
-   `{ version, fid_version, routes, schemas, extensions }`. A client refuses a
-   major version it does not know and says which `fid` it needs. The route table
-   in `commands/studio.rs` is the declaration and `docs/studio/contract.md` is
-   derived from it (a `fid context` block), so the two cannot drift.
-2. **A remote client may reach the loopback server**, only when the product
-   allows it: `[studio] origins = ["https://…"]` in `fiducial.toml`. Those
-   origins get CORS with credentials off, and `Access-Control-Allow-Private-Network: true`
-   on preflight. The token rule, the loopback `Host` rule and path confinement
-   are unchanged. An origin not listed gets no CORS headers at all.
-3. **Every declaration has an editor, or a named gap.** A capability's
-   `capability.toml` gains `[[studio.editors]]`, one per declaration:
-   `{ declaration, primitive, schema? }`, where `primitive` is one of the
-   generic editors any client must implement (`toml-form`, `json-catalog`,
-   `markdown-collection`, `markdown-toml-blocks`, `diagram`, `file`) or
-   `extension` with a module path. `GET /api/coverage` (and `fid studio coverage`)
-   lists every installed declaration with its editor or `missing`. A test here
-   fails when a built-in capability declares something with no editor entry.
-   `fid doctor` prints the product's own gaps as a warning, not a failure.
-4. **Extensions are files the product owns.** A product or an external
-   capability adds `studio/extensions/<id>/extension.json` (id, title, which
-   declarations or paths it edits, entry module, the contract routes it calls)
-   plus its ES module. `GET /api/extensions` lists them. The contract fixes what
-   an extension may do: read and write through the same routes as any client.
-   How a client sandboxes it is the client's concern.
-5. **Schemas for every declaration.** `fid studio schema <name>` covers
-   `fiducial`, `topology`, `thesis`, `protocol`, `monitoring`, `content`,
-   `design` (the TOML blocks of `design-system.md`) and `pipeline`, each
-   generated from the Rust types the CLI parses with, each with a freshness
-   test.
-6. **The content model is data.** `GET /api/content-model` returns the
-   normalised model (collections, singletons, fields with kinds, locales, the
-   press, messages and settings collections) that `derive-cms.mjs` already
-   builds. The script is refactored to produce it once and derive the three
-   editor configs from it. A client builds any editor's config from this; none
-   re-reads the files.
-7. **Preview works for every framework, in development only.** When `fid studio`
-   starts a dev server it sets `FIDUCIAL_FRAME_ANCESTORS` to the allowed
-   origins (the loopback origin it serves plus `[studio] origins`). Each
-   framework's derived headers read it in development only, replacing
-   `frame-ancestors 'none'` with that list and dropping `X-Frame-Options`.
-   A production build never reads it, and the existing header-equality tests
-   prove the production set is unchanged.
-8. **The private workbench's editor is served by `fid`, never by a client.**
-   Original documents are handled by code the owner can audit, from
-   `127.0.0.1`, with `connect-src 'self'`. Its built assets are embedded in
-   the binary. A client may link to it; it cannot host it. This replaces "phase
-   2 as a Studio pane".
-9. **Files carry an owner.** `GET /api/files` returns `{ path, owner, kind }`
-   where `owner` is `product` or `platform` (from `fiducial.lock`) and `kind` is
-   `declaration`, `derived`, `content` or `source`. Writes to `platform` or
-   `derived` files are refused with the command that changes them instead.
+1. **A dev server can be framed, in development only.** `fid-security` derives
+   `framedBy(origins)` from the one header table. `fid studio` starts a dev
+   server with `FIDUCIAL_FRAME_ANCESTORS` set to its own loopback origins, and
+   Next, React Router and TanStack Start read it only under their dev flag. A
+   production build never reads it. Anything that is not a plain list of origins
+   (a `;`, a `,`, a newline) leaves the production headers untouched.
+2. **Starting the editor leaves the tree clean.** Next's own `AGENTS.md` is
+   turned off, and the CMS tsconfig carries what Next would otherwise rewrite.
+3. **`fid studio` serves a client only when given one** (`--app` or
+   `FID_STUDIO_APP`). This repository ships none.
+4. **The contract is frozen here.** No further `fid studio` routes, schemas,
+   catalogues or extension formats are planned in this repository. A client that
+   needs more builds it on its own side.
+5. **The private document workbench's editor is served by `fid`, never by a
+   client.** Original documents are handled by code the owner can audit, from
+   `127.0.0.1`, with `connect-src 'self'`.
 
 ## Why not the alternatives
 
-- **Ship a client in this repository.** A bundled client would be the one clients are measured against, and the contract would bend to it.
-- **Let each client re-read the content files.** That is the second
-  declaration of the content model this platform exists to remove.
-- **Proxy the dev server through `fid studio` to dodge the frame headers.**
-  Hot reload rides a WebSocket and absolute URLs; a proxy breaks one or the
-  other per framework. A development-only header from a declared variable is
-  smaller and testable.
+- **Ship a client in this repository.** A bundled client would be the one clients
+  are measured against, and the contract would bend to it.
+- **Proxy the dev server through `fid studio` to dodge the frame headers.** Hot
+  reload rides a WebSocket and absolute URLs; a proxy breaks one or the other per
+  framework. A development-only header from a declared variable is smaller and
+  testable.
 
 ## Consequences
 
-- Any client can be written against the contract; none is privileged. The contract, schemas, coverage and extension format are open.
-- A capability author now has one more thing to declare. The test makes it
-  impossible to forget.
+- Any client can be written against the routes as they are; none is privileged.
+- SvelteKit's headers are hand-written and are not relaxed for development.
 
 ## What this deliberately does not do
 
-It does not specify any client's interface, hosting or accounts. It
-does not add a server-side store: the contract still edits files.
-
-## Work packages (open side)
-
-Each ends with passing tests, `fid context --check`, `fid docs --check`, and a
-`SHIPPED.md` row.
-
-| # | Package | Acceptance |
-|---|---|---|
-| O1 | Audit fixes: development frame-ancestors (all five frameworks), `apps/cms/tsconfig.json` committed in the shape Next writes, Next's generated `AGENTS.md` turned off in the web and cms templates (option name checked against current Next docs first), the dev command's `No projects matched` filter message | `verify-web-*.sh` start a dev server with the variable set and assert the header; a scaffolded product's tree is clean after `pnpm dev` in both apps |
-| O2 | Contract version route, `[studio] origins`, CORS and Private Network Access | tests: listed origin gets headers, unlisted gets none, a missing token is still 401, a foreign `Host` is still refused |
-| O3 | File owner and kind; refused writes to platform-owned or derived files | tests over a scaffolded product |
-| O4 | Schemas for every declaration, with freshness tests | `fid studio schema <each>` and a stale-copy test per schema |
-| O5 | `[[studio.editors]]`, `/api/coverage`, `fid studio coverage`, the built-in coverage test, the doctor warning | removing one editor entry fails the test, naming the declaration |
-| O6 | Extension manifest format and `/api/extensions` | a fixture extension is listed; a malformed one is reported, not dropped |
-| O7 | `/api/content-model`, covering every editor and variation: `keystatic`, `tina`, `pages`; local and `github` storage; one or many locales; collections, singletons, press, messages and settings; every field kind. `derive-cms.mjs` reads it | the three derived editor configs are byte-identical before and after; a fixture per editor and storage variation parses to the same normalised model |
-| O8 | The `assets` capability (phase 1b of the workbench plan); content field kind `media` resolves to a declared asset id | as in that plan |
-| O9 | Per-pull-request previews in `deploy`: a CI step uploads a preview version and reports its URL as a GitHub deployment | a fixture workflow derives; the URL is read back through the GitHub API in a test against a mock |
-| O10 | The private workbench editor embedded in `fid` and served on loopback (phase 2 of the workbench plan) | CSP asserted; zero outbound requests in a browser test with the network blocked |
-| O11 | **Next, after the first end-to-end onboarding: `fid` runs without a laptop.** The derive path builds for `wasm32` (and a container image of the real binary is published), so a client can run `fid new`, `fid add`, `fid derive` and `fid derive --check` itself. This replaces the temporary starter template repository, which exists only because a browser cannot run `fid new`. A spike comes first and decides WebAssembly, a container, or both | `fid new --shape site` is byte-identical to the local binary's; `fid derive --check` agrees on a real product |
-| O12 | **The platform publishes what can be made.** Shapes and capabilities become a declared catalogue (today the only shape is a hard-coded `match` in `new.rs`), served as data by `GET /api/catalogue` and `fid new --list-shapes --json`, with the platform's own titles and descriptions. `fid new --shape` reads the same catalogue. A client shows what it finds and never hard-codes a shape | adding a shape or capability to the catalogue appears in the route with no client change; a test fails if `fid new --shape` accepts a shape the catalogue omits |
-| O13 | **The platform describes a project.** `GET /api/project` and `fid project --json` return the normalised model: the apps (`[apps.<name>]`: framework, path, dev command, editor, deploy shape), the areas (each installed capability with its declarations, derived outputs, editor from the coverage map, freshness and what is missing), and what `fid add` could add next with the platform's own incompatibility reasons (`fid doctor`'s). A client shows projects as apps and areas and never infers them from folders | a fixture with two apps and several capabilities parses to the expected apps and areas; adding a capability changes the model with no client change; the reasons equal `fid doctor`'s |
+It does not specify any client's interface, hosting or accounts. It does not add
+a server-side store: the contract edits files.
