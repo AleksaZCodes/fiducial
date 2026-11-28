@@ -11,7 +11,7 @@ entry 2 of `thesis.toml`, declared 2026-10-02. The paper argues that claim;
 it is not the paper's own. What had to be true for it, and the plan that
 made it true, is `docs/specs/2026-10-02-making-the-thesis-true.md`. The
 platform's standing claim moved on 2026-11-15 (`fid thesis log`) to cover the
-whole path from idea to running product; the paper does not argue the newer
+whole path from idea to running product, and again on 2026-11-28 to the part the platform owns; the paper does not argue the newer
 claim, and its title stays as submitted.
 <!-- fid:end-describes -->
 

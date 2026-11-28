@@ -1,6 +1,6 @@
 # MISSION
 
-**This file states what the system is for.** When a decision is genuinely ambiguous, it is the
+**This file states what Fiducial Core, the open platform, is for.** When a decision is genuinely ambiguous, it is the
 tiebreaker.
 
 It is *not* copied verbatim into products — a product writes its own `MISSION.md` saying what
@@ -21,13 +21,13 @@ person working with agents.
 Not by working harder at each domain. By removing the work that exists only because the domains
 don't talk to each other.
 
-And to be the **one place** that work happens in: every project built with code, a product,
-a client's website, a research question, lives in its repository and is seen whole. The running
-app beside its files, its content, its configuration, its deploy, its pull requests, the agents'
-sessions and the notes and decisions around it, laid out so a person can follow, change or
-redirect any of it without holding the map in their head. Structured and finite rather than
-infinitely flexible: it exists to advance the product, and to take the cognitive load of
-keeping everything in step off the person building it.
+And to hold a product's whole state as typed files in its repository: the facts, the artifacts,
+the decisions and the notes around it. Fiducial Core does that and serves it through a local
+contract (`fid studio`), so any client can show a product whole and let a person follow, change
+or redirect any of it. Whether a client is one place for every project is that client's mission,
+kept with that client. Core is structured and finite rather than infinitely flexible: it exists
+to advance the product, and to take the cognitive load of keeping everything in step off the
+person building it.
 
 **Agree on it before building it, and keep the agreement alive.** People and agents disagree
 most about how a thing should look and behave, and prose specs are where that disagreement
@@ -48,7 +48,7 @@ Not by adding another tool to keep in sync. By removing the reasons there were s
 ## The thesis
 
 <!-- fid:describes thesis.toml -->
-> **Take any idea to a robust, running product with AI agents, in one place where nothing drifts.**
+> **Take any idea to a robust, running product with AI agents, with nothing drifting.**
 
 That is Fiducial's thesis: the one claim the whole platform is built to test, declared in
 [`thesis.toml`](thesis.toml) and shown by `fid thesis`. It is not one session's goal or one
@@ -60,9 +60,9 @@ paper's title. Every change to the platform is measured against it, word by word
 - **running** — the output is real: something a manufacturer can make, a site that is
   deployed, an app someone uses. Not a mock-up.
 - **with AI agents** — agents do the work inside the gates, and the record shows it.
-- **in one place where nothing drifts** — the facts, the artifacts, and the knowledge around
-  them (the idea, the decisions, the open questions, the deploy, the agents' sessions) live
-  together and are visible together, so no copy goes stale in another tool.
+- **with nothing drifting** — the facts, the artifacts, and the knowledge around them (the
+  idea, the decisions, the open questions, the deploy, the agents' sessions) live together as
+  files in the repository, so no copy goes stale in another tool.
 
 The previous claim (2026-10-02, "Build any robust multidisciplinary product with AI agents")
 is kept in `fid thesis log`; it is the claim the IEEESTEC paper argues. What may honestly be

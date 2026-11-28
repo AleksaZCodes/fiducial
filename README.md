@@ -1,7 +1,9 @@
-# Fiducial
+# Fiducial Core
+
+*The open platform. Products and clients are built on it; a client such as an editor or a hosted workbench is a separate product with its own mission, thesis and roadmap.*
 
 <!-- fid:describes thesis.toml -->
-> **Take any idea to a robust, running product with AI agents, in one place where nothing drifts.**
+> **Take any idea to a robust, running product with AI agents, with nothing drifting.**
 
 That is the platform's thesis ([`thesis.toml`](thesis.toml), `fid thesis`). How:
 **declare each fact once, derive every artifact from it**, and gate the result.
