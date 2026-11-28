@@ -159,6 +159,45 @@ const DERIVED: &str = "Derived by fid-security from [security] in fiducial.toml 
 The values are one table in the platform (security.rs), so this file, the other \
 frameworks' and the self-hosted Caddyfile cannot disagree.";
 
+/// Development-only framing. A workbench previews a product in a frame, and the
+/// production headers (`frame-ancestors 'none'`, `X-Frame-Options: DENY`) forbid
+/// exactly that. The relaxation is generated here, once, from the same table, so
+/// no framework restates it. It takes a plain list of origins or `'self'`, and
+/// anything else (a `;`, a `,`, a newline) leaves the headers untouched, so the
+/// value cannot inject a directive or a header. A consumer passes it only when
+/// its dev server is running, so a production build never reads it.
+const FRAME_ANCESTORS_PATTERN: &str = r"/^(?:'self'|https?:\/\/[A-Za-z0-9.*:\[\]-]+)(?: (?:'self'|https?:\/\/[A-Za-z0-9.*:\[\]-]+))*$/";
+
+const FRAMED_BY_OBJECTS: &str = concat!(
+    "\n/** Development only: allow these origins to frame the page. Anything that is not a plain\n",
+    " * list of origins leaves the production headers as they are. */\n",
+    "export function framedBy(ancestors: string | undefined): typeof securityHeaders {\n",
+    "  if (!ancestors || !FRAME_ANCESTORS.test(ancestors)) return securityHeaders;\n",
+    "  return securityHeaders\n",
+    "    .filter((h) => h.key !== \"X-Frame-Options\")\n",
+    "    .map((h) =>\n",
+    "      h.key === \"Content-Security-Policy\"\n",
+    "        ? { ...h, value: h.value.replace(\"frame-ancestors 'none'\", `frame-ancestors ${ancestors}`) }\n",
+    "        : h,\n",
+    "    );\n",
+    "}\n",
+);
+
+const FRAMED_BY_PAIRS: &str = concat!(
+    "\n/** Development only: allow these origins to frame the page. Anything that is not a plain\n",
+    " * list of origins leaves the production headers as they are. */\n",
+    "export function framedBy(ancestors: string | undefined): typeof responseHeaders {\n",
+    "  if (!ancestors || !FRAME_ANCESTORS.test(ancestors)) return responseHeaders;\n",
+    "  return responseHeaders\n",
+    "    .filter(([name]) => name !== \"X-Frame-Options\")\n",
+    "    .map(([name, value]) =>\n",
+    "      name === \"Content-Security-Policy\"\n",
+    "        ? ([name, value.replace(\"frame-ancestors 'none'\", `frame-ancestors ${ancestors}`)] as const)\n",
+    "        : ([name, value] as const),\n",
+    "    );\n",
+    "}\n",
+);
+
 /// The text of one derived file.
 pub fn render(format: Format, hsts_preload: bool) -> String {
     let headers = headers(hsts_preload);
@@ -180,6 +219,9 @@ pub fn render(format: Format, hsts_preload: bool) -> String {
         }
         Format::TsPairs => {
             let mut s = note("//");
+            s.push_str(&format!(
+                "\nconst FRAME_ANCESTORS = {FRAME_ANCESTORS_PATTERN};\n"
+            ));
             s.push_str(
                 "\nexport const responseHeaders: ReadonlyArray<readonly [string, string]> = [\n",
             );
@@ -187,15 +229,20 @@ pub fn render(format: Format, hsts_preload: bool) -> String {
                 s.push_str(&format!("  [{}, {}],\n", q(k), q(v)));
             }
             s.push_str("];\n");
+            s.push_str(FRAMED_BY_PAIRS);
             s
         }
         Format::TsObjects => {
             let mut s = note("//");
+            s.push_str(&format!(
+                "\nconst FRAME_ANCESTORS = {FRAME_ANCESTORS_PATTERN};\n"
+            ));
             s.push_str("\nexport const securityHeaders = [\n");
             for (k, v) in &headers {
                 s.push_str(&format!("  {{ key: {}, value: {} }},\n", q(k), q(v)));
             }
             s.push_str("];\n");
+            s.push_str(FRAMED_BY_OBJECTS);
             s
         }
     }
@@ -427,6 +474,75 @@ mod tests {
         assert!(
             missing_headers(&out).is_empty(),
             "a derived file fails the doctor's own check"
+        );
+    }
+
+    #[test]
+    fn a_dev_server_can_let_a_workbench_frame_it_and_nothing_can_inject() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("objects.ts"),
+            render(Format::TsObjects, false),
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("pairs.ts"), render(Format::TsPairs, false)).unwrap();
+        std::fs::write(
+            dir.path().join("run.mjs"),
+            r#"
+import { securityHeaders, framedBy } from "./objects.ts";
+import { responseHeaders, framedBy as framedPairs } from "./pairs.ts";
+const csp = (list) => list.find((h) => h.key === "Content-Security-Policy").value;
+const out = {};
+out.untouched = framedBy(undefined) === securityHeaders && framedBy("") === securityHeaders;
+const framed = framedBy("http://127.0.0.1:7777 https://studio.example.com");
+out.csp = csp(framed);
+out.noXfo = !framed.some((h) => h.key === "X-Frame-Options");
+out.prodXfo = securityHeaders.some((h) => h.key === "X-Frame-Options");
+out.rejected = ["'self'; script-src *", "http://a.com, https://b.com", "http://a.com\r\nSet-Cookie: x=1", "javascript:alert(1)", "*"].map((v) => framedBy(v) === securityHeaders);
+const pairs = framedPairs("http://localhost:7777");
+out.pairsCsp = pairs.find(([n]) => n === "Content-Security-Policy")[1];
+out.pairsNoXfo = !pairs.some(([n]) => n === "X-Frame-Options");
+out.pairsRejected = framedPairs("a b; c") === responseHeaders;
+out.sameLength = framed.length === securityHeaders.length - 1;
+console.log(JSON.stringify(out));
+"#,
+        )
+        .unwrap();
+        let ran = std::process::Command::new("node")
+            .args(["--experimental-strip-types", "--no-warnings", "run.mjs"])
+            .current_dir(dir.path())
+            .output()
+            .expect("node runs the derived TypeScript");
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        let v: serde_json::Value = serde_json::from_slice(&ran.stdout).unwrap();
+        assert_eq!(v["untouched"], true);
+        assert_eq!(v["noXfo"], true);
+        assert_eq!(
+            v["prodXfo"], true,
+            "the production set still forbids framing"
+        );
+        assert_eq!(v["pairsNoXfo"], true);
+        assert_eq!(v["pairsRejected"], true);
+        assert_eq!(v["sameLength"], true);
+        assert!(v["csp"]
+            .as_str()
+            .unwrap()
+            .contains("frame-ancestors http://127.0.0.1:7777 https://studio.example.com;"));
+        assert!(!v["csp"]
+            .as_str()
+            .unwrap()
+            .contains("frame-ancestors 'none'"));
+        assert!(v["pairsCsp"]
+            .as_str()
+            .unwrap()
+            .contains("frame-ancestors http://localhost:7777;"));
+        assert_eq!(
+            v["rejected"],
+            serde_json::json!([true, true, true, true, true])
         );
     }
 }

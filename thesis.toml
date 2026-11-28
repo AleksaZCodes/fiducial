@@ -51,3 +51,37 @@ not_yet = [
   "Autorouting is not deterministic (made visible, and hand routing is gated).",
   "Resistive set points are solved and checked on every derive; nothing nonlinear or time-varying is simulated.",
 ]
+
+[[thesis]]
+date       = "2026-11-28"
+claim      = "Take any idea to a robust, running product with AI agents, with nothing drifting."
+supersedes = 3
+because    = "The previous claim carried a second half, one place where the whole product is seen, that is a client's job and not this platform's. The platform can falsify the part it owns: that nothing drifts. Showing a product whole is done by clients of the platform's local contract (`fid studio`); none is part of this repository, and what they show is measured by their own thesis, kept with them."
+
+[thesis.arc]
+what     = "A platform in which a product — case, board, firmware, web, content, and the research, decisions and notes around it — is one repository of typed declarations, every artifact derived from them and gated. Any client can show and edit the whole of it through the platform's local contract."
+for_whom = "One person, or a small team, taking ideas to physical and digital products with AI agents: their own, their clients', and the research behind them."
+problem  = "Agents are fast inside one codebase and blind across them: each discipline's copy of a fact drifts, and the drift is found when a board comes back or a case does not close. The same happens one level up: the idea, the plan, the decisions and the running system live in different tools, and the person holding them together carries the load."
+why_now  = "Agents now write most of each discipline's work; what they lack is one shared, checked context across all of them."
+how      = "Declare each fact once; derive every artifact from it; gate the result, so drift cannot ship. Hard problems go to proven engines (CP-SAT, OpenCascade, KiCad) behind contracts the platform owns. Shapes take an idea to a running product in one command; the notes about a product live in its repository; a local contract (`fid studio`) lets any client show and edit the whole of it."
+
+[thesis.test]
+falsified_by = "A product built on Fiducial that ships drift between disciplines its gates passed; a class of product whose rules cannot be declared as data and need per-product code; or a product whose knowledge (decisions, ideas, plans) drifts from its repository anyway."
+disagrees    = "A discipline expert who holds that each domain needs its own tool and its own specialist, and that one declaration across all of them flattens the judgment each one needs."
+
+[thesis.evidence]
+proven = [
+  "examples/sensor-stick: a USB-C sensor stick — real, verified parts, a routed DRC-clean board, a checked case, firmware and a web page — derived from one declaration and built end to end in CI.",
+  "One pin change reaches the board, the schematic, the firmware's pin map and the web types in one derive; code using a renamed net stops compiling.",
+  "Every placement rule is an instance of eight generic constraint kinds; contradictions fail naming the declarations that conflict.",
+  "fid new <name> --shape site: an idea to a localized website in one command, verified through install, typecheck, lint, a Workers build and a deploy dry run (0.15.0).",
+]
+not_yet = [
+  "No client of the editing contract ships with the platform; seeing a product whole is a client's claim, kept with that client.",
+  "The notes about Fiducial live in its repository (docs/notebook) but are synced from Notion by hand.",
+  "No research project, as opposed to a product, has been run on it.",
+  "Nothing built on it has been manufactured and tested on a bench.",
+  "Two products end to end, one public; \"any\" is a claim about the method, not a measurement over many.",
+  "Autorouting is not deterministic (made visible, and hand routing is gated).",
+  "Resistive set points are solved and checked on every derive; nothing nonlinear or time-varying is simulated.",
+]

@@ -17,7 +17,7 @@ Fiducial's thesis from 2026-10-02 until 2026-11-15, when entry 3 of
 product (`fid thesis log`). This spec is one audit of the platform against
 the earlier claim, on 2026-10-02, and the plan that closed what the audit
 found. Its table still holds as a test of the product half: the newer claim
-keeps every one of these five commitments and adds where the work happens.
+keeps every one of these five commitments and adds where the work happens. (Entry 4, 2026-11-28, dropped the "one place" half again: seeing a product whole is a client's claim, not the platform's.)
 <!-- fid:end-describes -->
 
 The paper argues the same claim and cites a release (`v0.9.x`, version DOI
