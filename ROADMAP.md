@@ -845,6 +845,15 @@ the declarations, their schemas, and the exports above: every one of them is a
 file a workbench can read and write. The `fid` CLI stays the contract and the
 workbench a client of it.
 
+### The Studio contract — *multiplying* ⬜
+
+Any client can edit a product through `fid studio`; this repository owns that
+contract and nothing about any client. Versioned routes, remote origins with
+Private Network Access, a schema for every declaration, an editor or a named gap
+for every declaration (`fid studio coverage`), product-owned extensions, the
+content model as data, and Preview framing in development for every framework.
+Packages O1–O11 and their acceptance: `docs/specs/2026-11-28-the-studio-contract-is-open.md`.
+
 ### The private workbench and public assets — *terminal, privacy-critical* 🟡
 
 A local-only workbench for documents that must never reach Git, the CMS, a
@@ -857,7 +866,7 @@ run and must never read: `docs/notebook/workbench.md`.
 |---|---|---|
 | **1. Zones and gate** | Session workspace that is wiped however it ends (`fiducial-declare`); agent rules, deny rules, ignore rules and a pre-commit guard (`fid workbench setup`); Ed25519 declaration with the key in the OS keychain, verified in Rust (`fid declare verify`, `check`) and in Node for the CMS ingest; `fid declare add` for ordinary public files; `@fiducial/assets`, the asset model for image, video, public document and declared preview, with a React adapter and plain HTML. **Not built:** the keychain adapter has never run against a real `secret-tool` or `security` (only against a fake runner), Windows has no key store, and `fid derive` does not yet derive `assets.manifest.json` or gate on `declared/` (CI runs `fid declare check` instead) | ✅ |
 | **1b. Make phase 1 native to the platform** | An `assets` capability with a `[assets]` block and a pipeline that verifies `declared/` and derives `assets.manifest.json`; `fid doctor` and `fid dash` checks; Svelte and Astro components as scoped templates; `media:push` and the CMS pickers refuse undeclared files; a `[guard]` rule for session paths; release bump. See `docs/specs/2026-11-28-the-workbench-follows-the-platforms-shapes.md` | ⬜ next |
-| **2. Workbench core, no machine learning** | As a **Studio pane**, not a new server: import, manual block editing, language variants, personal exports, template-rendered previews, declaration. The request flow uses the `email` and `botProtection` contracts | ⬜ |
+| **2. Workbench core, no machine learning** | Served by `fid` on loopback, embedded in the binary, never by a Studio client (`2026-11-28-the-studio-contract-is-open.md`, O10): import, manual block editing, language variants, personal exports, template-rendered previews, declaration. The request flow uses the `email` and `botProtection` contracts | ⬜ |
 | **3. Engines worker** | Layout, OCR, translation, inpainting and detection behind interfaces, as an optional capability whose `none` refuses; Serbian transliteration reuses the `@fiducial/i18n` rule; the Serbian test set (at least 20 samples, diacritics scored apart) and the accuracy thresholds agreed then | ⬜ |
 | **4. Illustration briefs and editor refinements** | A brief with no private content that a person or Claude answers with an SVG, sanitised and checked for dimensions and contrast | ⬜ |
 
