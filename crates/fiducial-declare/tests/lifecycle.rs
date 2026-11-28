@@ -33,6 +33,7 @@ fn originals_exist_only_inside_the_session_and_nowhere_after() {
         repository: Some(product.path().to_path_buf()),
         timeout: Duration::from_secs(600),
         require_interactive: false,
+        allow_build_context: true,
     })
     .unwrap();
     fs::write(session.path("original.pdf").unwrap(), ORIGINAL).unwrap();

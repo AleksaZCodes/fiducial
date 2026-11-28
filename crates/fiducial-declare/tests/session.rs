@@ -12,6 +12,7 @@ fn options(root: &std::path::Path, repo: Option<&std::path::Path>) -> SessionOpt
         repository: repo.map(|p| p.to_path_buf()),
         timeout: Duration::from_secs(600),
         require_interactive: false,
+        allow_build_context: true,
     }
 }
 

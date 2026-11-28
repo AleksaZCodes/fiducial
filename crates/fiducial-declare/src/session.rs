@@ -31,6 +31,7 @@ pub struct SessionOptions {
     pub repository: Option<PathBuf>,
     pub timeout: Duration,
     pub require_interactive: bool,
+    pub allow_build_context: bool,
 }
 
 impl SessionOptions {
@@ -47,6 +48,7 @@ impl SessionOptions {
             repository,
             timeout: DEFAULT_TIMEOUT,
             require_interactive: true,
+            allow_build_context: false,
         }
     }
 }
@@ -98,7 +100,7 @@ pub fn build_context() -> Option<&'static str> {
 
 impl Session {
     pub fn begin(options: &SessionOptions) -> Result<Session, SessionError> {
-        if build_context().is_some() {
+        if !options.allow_build_context && build_context().is_some() {
             return Err(SessionError::NotInteractive);
         }
         if options.require_interactive && !io::stdin().is_terminal() {
