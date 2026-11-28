@@ -549,6 +549,11 @@ found it.
 - Do not modify `/home/aleksa/dev/rop-reference/` (real secrets).
 - Do not touch ROP production code before Phase 6 is green.
 - Do not publish or push the rop-reference directory.
+- Do not deploy anything to Cloudflare Pages. Every Fiducial project deploys to
+  **Cloudflare Workers** (static sites as Workers static assets), the platform,
+  its products and Studio alike. `wrangler pages` commands also rewrite a
+  project's config (`wrangler.jsonc`, a Vite plugin, `.wrangler/deploy`), so
+  never run them, even to try something.
 
 <!-- fiducial-workbench:begin -->
 ## Private document workbench

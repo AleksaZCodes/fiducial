@@ -300,3 +300,10 @@ be.
 `fid derive`. Any hand edits there are lost. Put what you were editing into
 `[deploy]` instead — if it does not fit, that is a gap in the declaration
 worth reporting rather than working around.
+
+## Workers, never Pages
+
+Every Fiducial project deploys to Cloudflare Workers; a static site is a Worker
+with static assets. Do not create a Cloudflare Pages project or run any
+`wrangler pages` command: it is not a supported target, and it rewrites the
+project's wrangler config behind `fid derive`'s back.
