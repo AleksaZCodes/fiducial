@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 import { redirects, rewrites } from "./src/routing";
-import { securityHeaders } from "./src/security.generated";
+import { framedBy, securityHeaders } from "./src/security.generated";
 
 /**
  * Response headers every page carries, derived into `src/security.generated.ts`
@@ -20,6 +20,11 @@ import { securityHeaders } from "./src/security.generated";
  *   headers: async () => [{ source: "/:path*", headers: [...securityHeaders, mine] }]
  */
 export { securityHeaders };
+
+// A workbench previews this product in a frame. Only a dev server started with
+// FIDUCIAL_FRAME_ANCESTORS allows it; a production build never reads the variable.
+const frameAncestors =
+  process.env.NODE_ENV === "development" ? process.env.FIDUCIAL_FRAME_ANCESTORS : undefined;
 
 /**
  * A static export, for the self-hosted target (`[adapters] deploy = "compose"`).
@@ -48,6 +53,8 @@ const staticExport = process.env.STATIC_EXPORT === "1";
 const shared: NextConfig = {
   // Strict mode catches common React mistakes early.
   reactStrictMode: true,
+  // Next writes an AGENTS.md of its own on first `dev`; the product has one already.
+  agentRules: false,
 
   /**
    * Do not announce the framework and version.
@@ -70,7 +77,7 @@ const config: NextConfig = staticExport
       ...shared,
 
       async headers() {
-        return [{ source: "/:path*", headers: securityHeaders }];
+        return [{ source: "/:path*", headers: framedBy(frameAncestors) }];
       },
 
       // Empty unless a capability routes URLs (see `src/routing.ts`).

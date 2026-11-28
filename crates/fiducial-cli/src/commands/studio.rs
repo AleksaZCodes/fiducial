@@ -295,7 +295,42 @@ fn dev_status(dev: &Arc<Mutex<Dev>>) -> Value {
     })
 }
 
-fn dev_start(root: &Path, target: &str, slot: usize, dev: &Arc<Mutex<Dev>>) -> Result<()> {
+/// The origins allowed to frame a dev server: this server's own loopback address,
+/// plus any the product lists. A dev server gets them as an environment
+/// variable, and a framework's derived headers read it in development only.
+fn frame_ancestors(port: u16, extra: &[String]) -> String {
+    let mut origins = vec![
+        format!("http://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
+    ];
+    for o in extra {
+        if origin_ok(o) && !origins.contains(o) {
+            origins.push(o.clone());
+        }
+    }
+    origins.join(" ")
+}
+
+fn origin_ok(o: &str) -> bool {
+    let Some(host) = o
+        .strip_prefix("https://")
+        .or_else(|| o.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+}
+
+fn dev_start(
+    root: &Path,
+    target: &str,
+    slot: usize,
+    dev: &Arc<Mutex<Dev>>,
+    ancestors: &str,
+) -> Result<()> {
     if dev_status(dev)["running"] == json!(true) {
         return Ok(());
     }
@@ -306,6 +341,8 @@ fn dev_start(root: &Path, target: &str, slot: usize, dev: &Arc<Mutex<Dev>>) -> R
     command
         .args(["-c", &cmd])
         .current_dir(root)
+        .env("FIDUCIAL_FRAME_ANCESTORS", ancestors)
+        .env("VITE_FIDUCIAL_FRAME_ANCESTORS", ancestors)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // Its own process group, so Stop can reach every process it started.
@@ -482,6 +519,8 @@ struct State {
     dev: Vec<Arc<Mutex<Dev>>>,
     /// The built Studio app, when one can be found. Public files, no secrets.
     app: Option<PathBuf>,
+    /// Origins a dev server lets frame it (see [`frame_ancestors`]).
+    frame_ancestors: String,
 }
 
 /// Where a built client is: an explicit `--app`, then `FID_STUDIO_APP`. No
@@ -623,7 +662,13 @@ fn route(req: &Request, st: &State) -> Result<(u16, Value)> {
         ("GET", "/api/dev") => Ok((200, dev_status(&st.dev[target_slot(req)?]))),
         ("POST", "/api/dev/start") => {
             let slot = target_slot(req)?;
-            dev_start(root, TARGETS[slot], slot, &st.dev[slot])?;
+            dev_start(
+                root,
+                TARGETS[slot],
+                slot,
+                &st.dev[slot],
+                &st.frame_ancestors,
+            )?;
             Ok((200, dev_status(&st.dev[slot])))
         }
         ("POST", "/api/dev/stop") => {
@@ -699,6 +744,7 @@ pub fn serve(port: u16, app: Option<PathBuf>) -> Result<()> {
         token: make_token(),
         dev: new_devs(),
         app: find_app(&root_for_app, app),
+        frame_ancestors: frame_ancestors(addr.port(), &[]),
     });
     match &st.app {
         Some(dir) => println!(
@@ -803,6 +849,29 @@ mod tests {
     }
 
     #[test]
+    fn a_dev_server_may_be_framed_by_this_server_and_by_listed_origins_only() {
+        assert_eq!(
+            frame_ancestors(7777, &[]),
+            "http://127.0.0.1:7777 http://localhost:7777"
+        );
+        let listed = frame_ancestors(
+            7777,
+            &[
+                "https://studio.example.com".into(),
+                "https://studio.example.com".into(),
+                "https://x.com; script-src *".into(),
+                "javascript:alert(1)".into(),
+                "https://".into(),
+                "ftp://a.com".into(),
+            ],
+        );
+        assert_eq!(
+            listed,
+            "http://127.0.0.1:7777 http://localhost:7777 https://studio.example.com"
+        );
+    }
+
+    #[test]
     fn server_enforces_token_and_serves_files() {
         let dir = tempfile::tempdir().unwrap();
         let app_dir = tempfile::tempdir().unwrap();
@@ -813,6 +882,7 @@ mod tests {
             token: "t0k".into(),
             dev: new_devs(),
             app: Some(app_dir.path().to_path_buf()),
+            frame_ancestors: frame_ancestors(7777, &[]),
         });
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
