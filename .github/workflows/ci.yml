@@ -688,6 +688,57 @@ jobs:
       - name: Test @fiducial/realtime
         run: pnpm --filter @fiducial/realtime test
 
+  # ── declaration: the one-way gate, signed in Rust and verified in Node ────
+  #
+  # Declared assets are signed by the Rust gate and refused by the CMS ingest
+  # when they are not, so the two halves must agree byte for byte. The
+  # `test:declared` suite signs real declarations with the Rust gate and has
+  # the Node verifier accept them and refuse them once altered; it cannot run
+  # in the generic JS job, which builds no Rust.
+  #
+  # `fid declare check` is the repository guard: it fails on a session path in
+  # the tree and on any file under `declared/` without a valid declaration.
+  declaration:
+    name: declaration (signed in Rust, verified in Node)
+    needs: changes
+    if: needs.changes.outputs.crates == 'true' || needs.changes.outputs.js == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        run: rustup toolchain install stable --profile minimal
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Rust — session, gate, guards, agent rules, no network
+        run: cargo test -p fiducial-declare
+
+      - name: Build the fid binary
+        run: cargo build -p fiducial-cli --bin fid
+
+      - name: The repository holds no session path and no unsigned asset
+        run: ./target/debug/fid declare check
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and test @fiducial/assets
+        run: |
+          pnpm --filter @fiducial/tokens build
+          pnpm --filter @fiducial/assets build
+          pnpm --filter @fiducial/assets test
+
+      - name: Declarations signed by the Rust gate verify in Node
+        run: pnpm --filter @fiducial/assets test:declared
+
   # ── identity: one authorization rule, two implementations ─────────────────
   #
   # `can()` exists in Rust (firmware, desktop, CLI) and in TypeScript (Worker,

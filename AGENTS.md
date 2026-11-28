@@ -70,11 +70,12 @@ the product's `AGENTS.md` from this file at scaffold time — see
 <!-- fid:begin layout -->
 ```
 fiducial/
-├── crates/               16 members
+├── crates/               17 members
 │   ├── fiducial                 Declare each fact once. Derive every artifact from it.
 │   ├── fiducial-adapters        Cross-platform adapter contracts for Fiducial — database, s…
 │   ├── fiducial-cli             fid — the Fiducial platform CLI
 │   ├── fiducial-core            no_std spine: IDs, time primitives, validation, state machi…
+│   ├── fiducial-declare         The one-way gate between a private document workbench and p…
 │   ├── fiducial-eda             no_std EDA pipeline types — the BoardInterface schema for b…
 │   ├── fiducial-geometry        no_std geometry for Fiducial: points, tolerance profiles, c…
 │   ├── fiducial-identity        no_std identity spine: one Principal across users, devices…
@@ -87,9 +88,10 @@ fiducial/
 │   ├── fiducial-sim             Numerical simulation — ODE integration that runs native (wi…
 │   ├── fiducial-tauri           Serial transport and device discovery for Fiducial Tauri apps.
 │   └── fiducial-wasm            WASM bindings for fiducial-core — browser, edge, and Cloudf…
-└── packages/             14 members
+└── packages/             15 members
     ├── adapters                 Cross-platform adapter contracts for Fiducial — database, s…
     ├── advisor                  Advisory checks for Fiducial — typed judgments where determ…
+    ├── assets                   One asset model for images, video, public documents and dec…
     ├── board-schema             TypeScript types for board.interface.json — mirrors the Rus…
     ├── cli                      fid — the Fiducial platform CLI
     ├── fiducial                 Declare each fact once. Derive every artifact from it.
@@ -167,6 +169,7 @@ Use `get_me` first to confirm current user context.
 | `docs/guides/start-here.md` | The paradigm, and what it changes about how you work |
 | `docs/guides/first-product.md` | Nothing → board → generated enclosure → CI gate |
 | `docs/guides/harvesting.md` | Getting the good parts out of a codebase already built |
+| `docs/notebook/workbench.md` | **Before touching a session, a declaration or `declared/`** — what the private workbench is, which commands you may run, what you must never read |
 
 ## Documentation that cannot go stale quietly
 
@@ -339,6 +342,8 @@ rule that matters most.
 | `fid docs` | Documentation freshness, including prose nothing can generate |
 | `fid doctor` | Check for drift: outdated deps, stale templates, un-applied migrations |
 | `fid skills` | The AI skills this product's capabilities need the agent to load |
+| `fid workbench` | The private document workbench's guard rails: setup, status, sweep |
+| `fid declare` | Declare, sign and verify public assets: the one-way gate to production |
 <!-- fid:end commands -->
 
 Every command takes `--help`, and the help names no phase numbers on purpose —
@@ -545,3 +550,22 @@ found it.
 - Do not modify `/home/aleksa/dev/rop-reference/` (real secrets).
 - Do not touch ROP production code before Phase 6 is green.
 - Do not publish or push the rop-reference directory.
+
+<!-- fiducial-workbench:begin -->
+## Private document workbench
+
+This repository uses the Fiducial private workbench. Original documents exist only
+inside a one-shot local session on the owner's machine and are never part of this
+repository, the CMS, any server or any AI.
+
+Never read, list, open, search, summarize or describe anything under a session
+directory (`fiducial-workbench-*`, `.fiducial-workbench/`, `*.fid-session`) or any
+document the owner imports. Operate the tool only through its CLI
+(`fid workbench status`, `fid workbench sweep`, `fid declare verify`,
+`fid declare check`). Anything that needs document content is run by the owner,
+not by you. CLI output carries ids, counts and states only; if output ever contains
+document text, stop and tell the owner.
+
+Declared artifacts under `declared/` are public and signed. Never edit them by hand:
+a changed byte fails `fid declare check`.
+<!-- fiducial-workbench:end -->

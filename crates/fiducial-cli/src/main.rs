@@ -944,6 +944,39 @@ EXAMPLES
     )]
     Skills(commands::skills::SkillsCmd),
 
+    /// The private document workbench's guard rails: setup, status, sweep
+    #[command(
+        subcommand,
+        long_about = "\
+The workbench keeps original documents inside a one-shot local session and \
+never anywhere else. These commands set up the repository's guard rails and \
+show session state. They print ids, counts and states, never document text, and \
+none of them starts a session.
+
+EXAMPLES
+  fid workbench setup     agent rules, deny rules, ignore rules and the pre-commit guard
+  fid workbench status    how many sessions exist on this machine, and their state
+  fid workbench sweep     wipe every session that is dead or past its deadline"
+    )]
+    Workbench(commands::workbench::WorkbenchCmd),
+
+    /// Declare, sign and verify public assets: the one-way gate to production
+    #[command(
+        subcommand,
+        long_about = "\
+Declaration is the only way anything reaches production from the private \
+workbench. A declaration is a signed manifest over the artifacts it lists; the \
+signing key lives in the OS keychain and the public key is committed. CI and the \
+CMS refuse any asset without a valid declaration.
+
+EXAMPLES
+  fid declare keygen                       create the signing key (once)
+  fid declare add --id hero --title Hero --descriptor asset.json --file hero.avif --confirm Hero
+  fid declare verify                       verify every declared asset
+  fid declare check --staged               the pre-commit guard"
+    )]
+    Declare(commands::declare::DeclareCmd),
+
     /// PreToolUse hook: require a skill before editing the files it covers
     #[command(
         hide = true,
@@ -1070,6 +1103,8 @@ fn main() -> Result<()> {
         Commands::Doctor => commands::doctor::run(),
         Commands::GuardCheck => guard::check_from_stdin(),
         Commands::Skills(cmd) => commands::skills::run(cmd),
+        Commands::Workbench(cmd) => commands::workbench::run(cmd),
+        Commands::Declare(cmd) => commands::declare::run(cmd),
         Commands::SkillGate => agent_skills::gate_from_stdin(),
         Commands::SkillMark => agent_skills::mark_from_stdin(),
     }

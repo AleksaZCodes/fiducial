@@ -573,6 +573,7 @@ dependencies = [
  "chrono",
  "clap",
  "diffy",
+ "fiducial-declare",
  "fiducial-eda",
  "fiducial-geometry",
  "fiducial-mesh",
@@ -593,6 +594,21 @@ dependencies = [
 [[package]]
 name = "fiducial-core"
 version = "0.41.0"
+
+[[package]]
+name = "fiducial-declare"
+version = "0.41.0"
+dependencies = [
+ "ed25519-dalek",
+ "hex",
+ "libc",
+ "rand_core",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+]
 
 [[package]]
 name = "fiducial-eda"

@@ -1,6 +1,40 @@
 {
-  "extraKnownMarketplaces": {
-    "fiducial": { "source": { "source": "github", "repo": "AleksaZCodes/fiducial" } }
+  "enabledPlugins": {
+    "fiducial@fiducial": true
   },
-  "enabledPlugins": { "fiducial@fiducial": true }
+  "extraKnownMarketplaces": {
+    "fiducial": {
+      "source": {
+        "repo": "AleksaZCodes/fiducial",
+        "source": "github"
+      }
+    }
+  },
+  "permissions": {
+    "deny": [
+      "Bash(*.fid-session*)",
+      "Bash(*.fiducial-workbench*)",
+      "Bash(*fiducial-workbench-*)",
+      "Edit(**/*.fid-session)",
+      "Edit(**/.fiducial-workbench/**)",
+      "Edit(**/fiducial-workbench-*/**)",
+      "Edit(//tmp/fiducial-workbench-*/**)",
+      "Glob(**/*.fid-session)",
+      "Glob(**/.fiducial-workbench/**)",
+      "Glob(**/fiducial-workbench-*/**)",
+      "Glob(//tmp/fiducial-workbench-*/**)",
+      "Grep(**/*.fid-session)",
+      "Grep(**/.fiducial-workbench/**)",
+      "Grep(**/fiducial-workbench-*/**)",
+      "Grep(//tmp/fiducial-workbench-*/**)",
+      "Read(**/*.fid-session)",
+      "Read(**/.fiducial-workbench/**)",
+      "Read(**/fiducial-workbench-*/**)",
+      "Read(//tmp/fiducial-workbench-*/**)",
+      "Write(**/*.fid-session)",
+      "Write(**/.fiducial-workbench/**)",
+      "Write(**/fiducial-workbench-*/**)",
+      "Write(//tmp/fiducial-workbench-*/**)"
+    ]
+  }
 }

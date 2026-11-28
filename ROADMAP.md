@@ -845,6 +845,21 @@ the declarations, their schemas, and the exports above: every one of them is a
 file a workbench can read and write. The `fid` CLI stays the contract and the
 workbench a client of it.
 
+### The private workbench and public assets — *terminal, privacy-critical* 🟡
+
+A local-only workbench for documents that must never reach Git, the CMS, a
+server or an AI, and a single asset model for everything that does reach
+production. The decision and its reasons:
+`docs/specs/2026-11-28-declaration-is-the-only-crossing.md`; what an agent may
+run and must never read: `docs/notebook/workbench.md`.
+
+| Phase | What | State |
+|---|---|---|
+| **1. Zones and gate** | Session workspace that is wiped however it ends (`fiducial-declare`); agent rules, deny rules, ignore rules and a pre-commit guard (`fid workbench setup`); Ed25519 declaration with the key in the OS keychain, verified in Rust (`fid declare verify`, `check`) and in Node for the CMS ingest; `fid declare add` for ordinary public files; `@fiducial/assets`, the asset model for image, video, public document and declared preview, with a React adapter and plain HTML. **Not built:** the keychain adapter has never run against a real `secret-tool` or `security` (only against a fake runner), Windows has no key store, and `fid derive` does not yet derive `assets.manifest.json` or gate on `declared/` (CI runs `fid declare check` instead) | ✅ |
+| **2. Workbench core, no machine learning** | Import, manual block editing, language variants, personal exports, template-rendered previews, declaration, the request flow | ⬜ |
+| **3. Engines worker** | Layout, OCR, translation, inpainting and detection behind interfaces, in an optional worker package; the Serbian test set (at least 20 samples, diacritics scored apart) and the accuracy thresholds agreed then | ⬜ |
+| **4. Illustration briefs and editor refinements** | A brief with no private content that a person or Claude answers with an SVG, sanitised and checked for dimensions and contrast | ⬜ |
+
 ### On demand ✅
 
 None of these block a product; each is added when wanted, through the system

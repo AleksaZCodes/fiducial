@@ -32,3 +32,9 @@ Thumbs.db
 
 # Per-developer Claude Code permissions — machine-specific absolute paths.
 .claude/settings.local.json
+
+# fiducial-workbench:begin
+fiducial-workbench-*/
+.fiducial-workbench/
+*.fid-session
+# fiducial-workbench:end
