@@ -188,12 +188,22 @@ fn add(
 fn artifact(name: &str, bytes: Vec<u8>) -> Artifact {
     let textual = matches!(
         Path::new(name).extension().and_then(|e| e.to_str()),
-        Some("json" | "vtt" | "txt" | "svg" | "md" | "html")
+        Some(
+            "json"
+                | "vtt"
+                | "txt"
+                | "svg"
+                | "md"
+                | "html"
+                | "csv"
+                | "xml"
+                | "toml"
+                | "yaml"
+                | "yml"
+        )
     );
-    let text_layers = if textual {
-        String::from_utf8(bytes.clone())
-            .map(|t| vec![t])
-            .unwrap_or_default()
+    let text_layers = if textual || std::str::from_utf8(&bytes).is_ok() {
+        vec![String::from_utf8_lossy(&bytes).into_owned()]
     } else {
         Vec::new()
     };

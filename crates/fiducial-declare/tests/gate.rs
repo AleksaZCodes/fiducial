@@ -267,6 +267,20 @@ fn tampering_and_foreign_keys_fail_verification() {
     );
     fs::remove_file(dir.join("extra.png")).unwrap();
 
+    #[cfg(unix)]
+    {
+        let outside = out.path().join("outside.pdf");
+        fs::write(&outside, &original).unwrap();
+        fs::remove_file(&artifact).unwrap();
+        std::os::unix::fs::symlink(&outside, &artifact).unwrap();
+        assert_eq!(
+            verify_dir(&dir, &public).unwrap_err(),
+            VerifyError::UnsafeName
+        );
+        fs::remove_file(&artifact).unwrap();
+        fs::write(&artifact, &original).unwrap();
+    }
+
     let manifest = fs::read_to_string(dir.join(MANIFEST_FILE)).unwrap();
     fs::write(
         dir.join(MANIFEST_FILE),
@@ -352,6 +366,20 @@ fn embedded_metadata_in_pictures_fails_the_gate() {
     assert_eq!(embedded_metadata(&png_with(b"eXIf")), Some("exif"));
     assert_eq!(embedded_metadata(&png_with(b"tEXt")), Some("text"));
     assert_eq!(embedded_metadata(&png_with(b"pHYs")), None);
+
+    let mut padded = png_with(b"pHYs");
+    padded.extend_from_slice(b"hidden original");
+    assert_eq!(embedded_metadata(&padded), Some("trailing data"));
+    let mut padded = jpeg_with(0xE0, b"JFIF\0");
+    padded.extend_from_slice(b"hidden original");
+    assert_eq!(embedded_metadata(&padded), Some("trailing data"));
+    let mut truncated = png_with(b"pHYs");
+    truncated.truncate(truncated.len() - 12);
+    assert_eq!(embedded_metadata(&truncated), Some("malformed"));
+    assert_eq!(
+        embedded_metadata(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0xFF, 0xD9]),
+        Some("malformed")
+    );
 
     let out = tempfile::tempdir().unwrap();
     let mut c = candidate(Disposition::Public);

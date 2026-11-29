@@ -460,6 +460,9 @@ fn read_request(stream: &mut TcpStream) -> Result<Request> {
         if reader.read_line(&mut h)? == 0 || h.trim().is_empty() {
             break;
         }
+        if headers.len() >= 100 {
+            bail!("too many headers");
+        }
         if let Some((k, v)) = h.split_once(':') {
             headers.push((k.trim().to_string(), v.trim().to_string()));
         }
@@ -592,7 +595,7 @@ fn handle(mut stream: TcpStream, st: Arc<State>) {
     let bearer = req
         .header("authorization")
         .and_then(|a| a.strip_prefix("Bearer "));
-    let authed = bearer == Some(st.token.as_str()) || req.q("token") == Some(st.token.as_str());
+    let authed = token_matches(bearer, &st.token) || token_matches(req.q("token"), &st.token);
     if !authed {
         return respond(&mut stream, 401, "text/plain", b"missing or wrong token");
     }
@@ -698,18 +701,23 @@ fn target_slot(req: &Request) -> Result<usize> {
     })
 }
 
-/// A token nobody can guess: kernel randomness where it exists, otherwise the
-/// clock and pid hashed (loopback plus the `Host` check is the second line).
+/// A token nobody can guess, from the operating system's randomness.
 fn make_token() -> String {
+    use rand_core::{OsRng, RngCore};
     let mut buf = [0u8; 16];
-    if std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut buf))
-        .is_ok()
-    {
-        return hex::encode(buf);
-    }
-    let seed = format!("{:?}{}", std::time::SystemTime::now(), std::process::id());
-    sha256_hex(seed.as_bytes())[..32].to_string()
+    OsRng.fill_bytes(&mut buf);
+    hex::encode(buf)
+}
+
+/// Compares the whole token whatever the input, so timing says nothing about it.
+fn token_matches(given: Option<&str>, token: &str) -> bool {
+    let Some(given) = given else { return false };
+    given.len() == token.len()
+        && given
+            .bytes()
+            .zip(token.bytes())
+            .fold(0u8, |diff, (a, b)| diff | (a ^ b))
+            == 0
 }
 
 // ── Entry points ──────────────────────────────────────────────────────────────
@@ -846,6 +854,16 @@ mod tests {
         assert!(loopback_host("127.0.0.1:1"));
         assert!(!loopback_host("evil.example:7777"));
         assert!(!loopback_host("localhost.evil.com"));
+    }
+
+    #[test]
+    fn the_token_is_random_and_compared_whole() {
+        let t = make_token();
+        assert_eq!(t.len(), 32);
+        assert_ne!(t, make_token());
+        assert!(token_matches(Some(&t), &t));
+        assert!(!token_matches(Some(&t[..31]), &t));
+        assert!(!token_matches(None, &t));
     }
 
     #[test]

@@ -35,6 +35,18 @@ fn finish_wipes_the_workspace_and_leaves_no_trace() {
     assert!(hits.is_empty());
 }
 
+#[cfg(unix)]
+#[test]
+fn wiping_never_zeroes_an_original_hard_linked_into_the_workspace() {
+    let scratch = tempfile::tempdir().unwrap();
+    let original = scratch.path().join("original.pdf");
+    fs::write(&original, CANARY).unwrap();
+    let session = Session::begin(&options(&scratch.path().join("sessions"), None)).unwrap();
+    fs::hard_link(&original, session.path("linked.pdf").unwrap()).unwrap();
+    session.finish().unwrap();
+    assert_eq!(fs::read(&original).unwrap(), CANARY);
+}
+
 #[test]
 fn dropping_a_session_wipes_it_even_on_panic() {
     let scratch = tempfile::tempdir().unwrap();

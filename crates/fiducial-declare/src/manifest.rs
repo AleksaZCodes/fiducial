@@ -196,8 +196,13 @@ pub fn verify_dir(dir: &Path, key: &PublicKeyFile) -> Result<Manifest, VerifyErr
         if !safe_name(&entry.name) || entry.name == MANIFEST_FILE || entry.name == SIGNATURE_FILE {
             return Err(VerifyError::UnsafeName);
         }
-        let bytes = fs::read(dir.join(&entry.name))
+        let path = dir.join(&entry.name);
+        let meta = fs::symlink_metadata(&path)
             .map_err(|_| VerifyError::FileMissing(entry.name.clone()))?;
+        if !meta.is_file() {
+            return Err(VerifyError::UnsafeName);
+        }
+        let bytes = fs::read(&path).map_err(|_| VerifyError::FileMissing(entry.name.clone()))?;
         if hex::encode(Sha256::digest(&bytes)) != entry.sha256 || bytes.len() as u64 != entry.bytes
         {
             return Err(VerifyError::HashMismatch(entry.name.clone()));
