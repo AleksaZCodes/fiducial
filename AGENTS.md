@@ -3,9 +3,9 @@
 > The thesis every change here is measured against is declared in `thesis.toml`
 > (`fid thesis`). How it is met — one declaration, many derivations — is `MISSION.md`.
 
-This file covers the same ground as `CLAUDE.md` for agent runtimes that read
-`AGENTS.md` (Codex, Copilot Workspace, etc.). The authoritative design is in
-`docs/specs/2026-09-06-fiducial-design.md`.
+This is the agent context for every runtime (Claude Code, Codex, Copilot, Cursor);
+`CLAUDE.md` adds only what is specific to Claude Code. The authoritative design is
+in `docs/specs/2026-09-06-fiducial-design.md`.
 
 ## Where the work is recorded
 
@@ -222,8 +222,8 @@ along with their work. See `docs/guides/harvesting.md`.
 
 ## Build
 
-A fresh clone builds with **no setup step**. Verified by cloning and running
-cold: 375 Rust tests, 29 JS tasks, both freshness gates.
+A fresh clone builds with **no setup step**: cloned and run cold, every Rust
+test, JS task and freshness gate passes.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -550,10 +550,9 @@ found it.
 - Do not touch ROP production code before Phase 6 is green.
 - Do not publish or push the rop-reference directory.
 - Do not deploy anything to Cloudflare Pages. Every Fiducial project deploys to
-  **Cloudflare Workers** (static sites as Workers static assets), the platform,
-  its products and Studio alike. `wrangler pages` commands also rewrite a
-  project's config (`wrangler.jsonc`, a Vite plugin, `.wrangler/deploy`), so
-  never run them, even to try something.
+  **Cloudflare Workers** (static sites as Workers static assets). `wrangler
+  pages` commands also rewrite a project's config (`wrangler.jsonc`, a Vite
+  plugin, `.wrangler/deploy`), so never run them, even to try something.
 
 <!-- fiducial-workbench:begin -->
 ## Private document workbench

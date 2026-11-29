@@ -136,10 +136,15 @@ pub fn embedded_metadata(bytes: &[u8]) -> Option<&'static str> {
 }
 
 fn jpeg_metadata(bytes: &[u8]) -> Option<&'static str> {
+    match bytes.windows(2).rposition(|w| w == [0xFF, 0xD9]) {
+        None => return Some("malformed"),
+        Some(end) if bytes[end + 2..].iter().any(|&b| b != 0) => return Some("trailing data"),
+        Some(_) => {}
+    }
     let mut i = 2;
     while i + 4 <= bytes.len() {
         if bytes[i] != 0xFF {
-            return None;
+            return Some("malformed");
         }
         let marker = bytes[i + 1];
         if marker == 0xDA || marker == 0xD9 {
@@ -150,7 +155,9 @@ fn jpeg_metadata(bytes: &[u8]) -> Option<&'static str> {
             continue;
         }
         let len = u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize;
-        let payload = bytes.get(i + 4..(i + 2 + len).min(bytes.len()))?;
+        let Some(payload) = bytes.get(i + 4..i + 2 + len) else {
+            return Some("malformed");
+        };
         match marker {
             0xE1 if payload.starts_with(b"Exif\0\0") => return Some("exif"),
             0xE1 if payload.starts_with(b"ns.adobe.com/xap") || payload.starts_with(b"http") => {
@@ -162,7 +169,7 @@ fn jpeg_metadata(bytes: &[u8]) -> Option<&'static str> {
         }
         i += 2 + len;
     }
-    None
+    Some("malformed")
 }
 
 fn png_metadata(bytes: &[u8]) -> Option<&'static str> {
@@ -173,15 +180,20 @@ fn png_metadata(bytes: &[u8]) -> Option<&'static str> {
             b"eXIf" => return Some("exif"),
             b"tEXt" | b"zTXt" | b"iTXt" => return Some("text"),
             b"tIME" => return Some("timestamp"),
-            b"IEND" => return None,
+            b"IEND" if i + 12 + len == bytes.len() => return None,
+            b"IEND" => return Some("trailing data"),
             _ => {}
         }
         i += 12 + len;
     }
-    None
+    Some("malformed")
 }
 
 fn webp_metadata(bytes: &[u8]) -> Option<&'static str> {
+    let size = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
+    if size + 8 != bytes.len() {
+        return Some("trailing data");
+    }
     let mut i = 12;
     while i + 8 <= bytes.len() {
         let len =
@@ -193,7 +205,7 @@ fn webp_metadata(bytes: &[u8]) -> Option<&'static str> {
         }
         i += 8 + len + (len & 1);
     }
-    None
+    (i != bytes.len()).then_some("malformed")
 }
 
 fn build_record(candidate: &Candidate) -> Vec<u8> {

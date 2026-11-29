@@ -228,7 +228,7 @@ fn overwrite_files(dir: &Path) {
         };
         if meta.is_dir() {
             overwrite_files(&path);
-        } else if meta.is_file() {
+        } else if meta.is_file() && !shared_inode(&meta) {
             if let Ok(mut file) = fs::OpenOptions::new().write(true).open(&path) {
                 let zeros = [0u8; 8192];
                 let mut left = meta.len();
@@ -243,6 +243,17 @@ fn overwrite_files(dir: &Path) {
             }
         }
     }
+}
+
+#[cfg(unix)]
+fn shared_inode(meta: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    meta.nlink() > 1
+}
+
+#[cfg(not(unix))]
+fn shared_inode(_meta: &fs::Metadata) -> bool {
+    false
 }
 
 fn remove_root_if_empty(root: &Path) {

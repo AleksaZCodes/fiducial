@@ -27,6 +27,7 @@ hex        = { workspace = true }
 chrono     = { workspace = true, features = ["clock"] }
 diffy      = { workspace = true }
 fiducial-declare  = { workspace = true }
+rand_core         = { workspace = true, features = ["getrandom"] }
 fiducial-eda      = { workspace = true, features = ["std"] }
 fiducial-geometry = { workspace = true, features = ["std"] }
 fiducial-mesh     = { workspace = true, features = ["std"] }
