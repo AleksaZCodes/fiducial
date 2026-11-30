@@ -37,8 +37,14 @@ TARGETS
   worker    Cloudflare Worker / Durable Object   → apps/worker/
   mobile    Tauri mobile standalone              → apps/mobile/ (not available yet)
 
+A second web app of any kind goes beside the first with --name: it is written to
+apps/<NAME>/, declared as [apps.<NAME>], and `fid derive` writes the product's
+facts into it.
+
 EXAMPLES
   fid add app next
+  fid add app next --name marketing
+  fid add app astro --name docs
   fid add app tauri
   fid add app worker"
     )]
@@ -62,6 +68,18 @@ EXAMPLES
                          `npx shadcn migrate icons --from <old> --to <new>`, then `fid upgrade`."
         )]
         icons: Option<String>,
+
+        /// Put this app at `apps/<NAME>/` beside the others, for a second app of the same kind
+        #[arg(
+            long,
+            value_name = "NAME",
+            long_help = "Add another app of this kind at `apps/<NAME>/` instead of the kind's own\n\
+                         directory, for two sites of one product (a marketing site and a docs\n\
+                         site). Declared as `[apps.<NAME>]` in fiducial.toml; `fid derive` writes\n\
+                         the product's facts into it like into `apps/web/`.\n\
+                         Lowercase letters, digits and dashes, starting with a letter."
+        )]
+        name: Option<String>,
     },
 
     /// Add a bounded-context module (Rust + TS)
@@ -425,7 +443,14 @@ never at the branch name — so the same lock installs the same capability."
 
 pub fn run(target: AddTarget) -> Result<()> {
     match target {
-        AddTarget::App { target, icons } => add_app(&target, icons.as_deref()),
+        AddTarget::App {
+            target,
+            icons,
+            name,
+        } => match name {
+            Some(name) => add_named_app(&target, &name, icons.is_some()),
+            None => add_app(&target, icons.as_deref()),
+        },
         AddTarget::Module { name } => add_module(&name),
         AddTarget::Firmware { target } => add_firmware(&target),
         AddTarget::Component { name, framework } => {
@@ -517,6 +542,43 @@ fn add_app(target: &str, icons: Option<&str>) -> Result<()> {
         ),
     };
     install_capability_with(cap_id, icon_library)
+}
+
+/// The framework `[apps.<name>] framework` names for each web kind.
+fn web_kind(target: &str) -> Option<(&'static str, &'static str)> {
+    Some(match target {
+        "next" => ("web-next", "next"),
+        "svelte" => ("web-svelte", "sveltekit"),
+        "astro" => ("web-astro", "astro"),
+        "router" => ("web-router", "react-router"),
+        "start" => ("web-start", "tanstack-start"),
+        _ => return None,
+    })
+}
+
+fn add_named_app(target: &str, name: &str, icons: bool) -> Result<()> {
+    if icons {
+        bail!(
+            "--icons applies to the first `next` app; a named app uses the product's icon library"
+        );
+    }
+    let Some((cap_id, framework)) = web_kind(target) else {
+        bail!(
+            "--name adds another web app; `{target}` is not one. Web kinds: next, svelte, astro, router, start."
+        );
+    };
+    let cwd = env::current_dir().context("getting current directory")?;
+    let root = Config::find_root(&cwd)?;
+    let cfg = Config::load(&root.join(CONFIG_FILE))?;
+    if !root.join("apps/web").exists() {
+        bail!(
+            "a named app sits beside the product's first web app, and there is none yet. \
+             Run `fid add app {target}` first; it becomes apps/web/."
+        );
+    }
+    let def = capability::find(cap_id)
+        .ok_or_else(|| anyhow::anyhow!("capability `{cap_id}` is not in this build"))?;
+    capability::install_named_app(def, &root, &cfg.product.name, name, framework)
 }
 
 fn add_firmware(target: &str) -> Result<()> {

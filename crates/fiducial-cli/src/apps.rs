@@ -204,6 +204,47 @@ pub fn problems(cfg: &Config, apps: &BTreeMap<String, App>) -> Vec<String> {
 }
 
 #[cfg(test)]
+mod mirror_tests {
+    use super::*;
+
+    fn app(dir: &str, framework: &str) -> Mirror {
+        Mirror {
+            dir: dir.into(),
+            framework: framework.into(),
+        }
+    }
+
+    #[test]
+    fn outputs_map_into_each_app_by_kind() {
+        let docs = app("docs", "astro");
+        let blog = app("blog", "sveltekit");
+        let shop = app("shop", "next");
+        assert_eq!(
+            mirror_path("apps/web/src/generated/messages.ts", "next", &docs).as_deref(),
+            Some("apps/docs/src/generated/messages.ts")
+        );
+        assert_eq!(
+            mirror_path("apps/web/public/robots.txt", "next", &blog).as_deref(),
+            Some("apps/blog/static/robots.txt")
+        );
+        assert_eq!(
+            mirror_path("apps/web/static/brand", "sveltekit", &docs).as_deref(),
+            Some("apps/docs/public/brand")
+        );
+        assert_eq!(
+            mirror_path("apps/web/src/app/tokens.css", "next", &shop).as_deref(),
+            Some("apps/shop/src/app/tokens.css")
+        );
+        assert_eq!(
+            mirror_path("apps/web/src/app/tokens.css", "next", &docs),
+            None
+        );
+        assert_eq!(mirror_path("apps/web/wrangler.jsonc", "next", &shop), None);
+        assert_eq!(mirror_path("design/tokens.json", "next", &shop), None);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -292,4 +333,77 @@ mod tests {
         );
         assert!(check("[apps.web]\nframework = \"next\"\n").is_empty());
     }
+}
+
+/// A named app that renders pages, beside the primary `apps/web/`: where the
+/// product's derived facts are also written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mirror {
+    pub dir: String,
+    pub framework: String,
+}
+
+/// The framework of the app at `apps/<dir>/`, from its declaration or else from
+/// the files that mark each framework.
+pub fn framework_of(root: &std::path::Path, cfg: &Config, dir: &str) -> String {
+    if let Some(app) = cfg.apps.get(dir).filter(|a| !a.framework.is_empty()) {
+        return app.framework.clone();
+    }
+    let base = root.join("apps").join(dir);
+    for (marker, framework) in [
+        ("next.config.ts", "next"),
+        ("next.config.mjs", "next"),
+        ("svelte.config.js", "sveltekit"),
+        ("astro.config.mjs", "astro"),
+        ("react-router.config.ts", "react-router"),
+        ("tsr.config.json", "tanstack-start"),
+    ] {
+        if base.join(marker).exists() {
+            return framework.to_string();
+        }
+    }
+    String::new()
+}
+
+/// Every named app that renders pages and exists on disk.
+pub fn mirrors(root: &std::path::Path, cfg: &Config) -> Vec<Mirror> {
+    cfg.apps
+        .iter()
+        .filter(|(dir, a)| dir.as_str() != "web" && renders_pages(&a.framework))
+        .filter(|(dir, _)| root.join("apps").join(dir.as_str()).is_dir())
+        .map(|(dir, a)| Mirror {
+            dir: dir.clone(),
+            framework: a.framework.clone(),
+        })
+        .collect()
+}
+
+fn public_dir(framework: &str) -> &'static str {
+    if framework == "sveltekit" {
+        "static/"
+    } else {
+        "public/"
+    }
+}
+
+/// Where an output derived into `apps/web/` belongs in a named app, or `None`
+/// when it does not apply there: generated modules always, public files in the
+/// app's own public directory, anything framework-specific only in an app of
+/// the same framework, and the deploy config never (deploying is per product).
+pub fn mirror_path(out: &str, web_framework: &str, app: &Mirror) -> Option<String> {
+    let rest = out.strip_prefix("apps/web/")?;
+    if rest == "wrangler.jsonc" || rest == "wrangler.toml" {
+        return None;
+    }
+    let to = |r: &str| Some(format!("apps/{}/{r}", app.dir));
+    if rest.starts_with("src/generated/") {
+        return to(rest);
+    }
+    if let Some(file) = rest.strip_prefix(public_dir(web_framework)) {
+        return to(&format!("{}{file}", public_dir(&app.framework)));
+    }
+    if !web_framework.is_empty() && web_framework == app.framework {
+        return to(rest);
+    }
+    None
 }

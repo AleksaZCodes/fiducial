@@ -425,6 +425,168 @@ pub fn install_with(
 /// guessing one would install bytes nobody asked for. Those are named instead,
 /// with the command that re-runs them — honest about the gap rather than
 /// silently leaving a product half-wired.
+/// Where a named app lives: `apps/<dir>/`.
+pub fn app_dir(dir: &str) -> String {
+    format!("apps/{dir}/")
+}
+
+/// Names a kind already uses by default, which a named app may not take.
+pub const RESERVED_APP_NAMES: [&str; 6] = ["web", "api", "worker", "desktop", "mobile", "cms"];
+
+/// Why `dir` cannot be a named app's directory, or `None` when it can.
+pub fn refuse_app_name(root: &Path, dir: &str) -> Option<String> {
+    let valid = dir.len() <= 40
+        && dir.starts_with(|c: char| c.is_ascii_lowercase())
+        && dir
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !valid {
+        return Some(format!(
+            "`{dir}` is not a usable app name: lowercase letters, digits and dashes, starting \
+             with a letter, at most 40 characters"
+        ));
+    }
+    if RESERVED_APP_NAMES.contains(&dir) {
+        return Some(format!(
+            "`{dir}` is the directory another kind of app uses; choose another name"
+        ));
+    }
+    if root.join("apps").join(dir).exists() {
+        return Some(format!("`apps/{dir}/` already exists"));
+    }
+    None
+}
+
+/// Rewrite a template path from the kind's own `apps/web/` to the named app's
+/// directory, or `None` when the file is not part of the app.
+fn into_app(path: &str, dir: &str) -> Option<String> {
+    path.strip_prefix("apps/web/")
+        .map(|rest| format!("{}{rest}", app_dir(dir)))
+}
+
+/// Install another app of a web kind at `apps/<dir>/`: the kind's app files
+/// (and the files installed capabilities contribute to that kind), rewritten
+/// there, with the package named for the app, and `[apps.<dir>]` declared.
+/// The capability's pipelines, skill and configuration are not installed again.
+pub fn install_named_app(
+    cap: &Capability,
+    root: &Path,
+    product_name: &str,
+    dir: &str,
+    framework: &str,
+) -> Result<()> {
+    if let Some(why) = refuse_app_name(root, dir) {
+        bail!("{why}");
+    }
+    println!(
+        "✦ fid add app ({}) — installing into {}",
+        cap.id,
+        app_dir(dir)
+    );
+    let mut lock = load_or_new_lock(root)?;
+    let installed: Vec<String> = Config::load(&root.join(CONFIG_FILE))
+        .map(|c| c.capabilities.enabled)
+        .unwrap_or_default();
+
+    let mut files: Vec<&FileEntry> = cap.templates.iter().collect();
+    for (target, entries) in &cap.conditional_templates {
+        if installed.iter().any(|id| id == target) {
+            files.extend(entries.iter());
+        }
+    }
+    for id in &installed {
+        if let Some(entries) = find(id).and_then(|other| other.conditional_templates.get(&cap.id)) {
+            files.extend(entries.iter());
+        }
+    }
+
+    let package = format!("{}package.json", app_dir(dir));
+    let mut uses_icons = false;
+    let mut written = 0;
+    for FileEntry { path, content } in files {
+        let Some(rel) = into_app(&path.replace('\\', "/"), dir) else {
+            continue;
+        };
+        let mut expanded = crate::templates::for_product(root, content)?
+            .replace("{{name}}", product_name)
+            .replace("{{version}}", PLATFORM_VERSION);
+        if rel == package {
+            expanded = rename_package(&expanded, &format!("@{product_name}/{dir}"))?;
+        }
+        write_file(root, &rel, &expanded)?;
+        lock.record(rel, expanded.as_bytes(), PLATFORM_VERSION);
+        uses_icons |= crate::icons::uses_placeholders(content);
+        written += 1;
+    }
+    if written == 0 {
+        bail!("`{}` has no app files to install as a named app", cap.id);
+    }
+    if uses_icons {
+        let lib = crate::icons::configured(root)?;
+        crate::icons::ensure_dependencies(root, &package, lib.packages)?;
+    }
+    for (section, entries) in [
+        ("dependencies", &cap.npm_dependencies),
+        ("devDependencies", &cap.npm_dev_dependencies),
+        ("scripts", &cap.npm_scripts),
+    ] {
+        if cap.npm_package.is_empty() && !entries.is_empty() {
+            let wanted: Vec<(&str, &str)> = entries
+                .iter()
+                .map(|(n, r)| (n.as_str(), r.as_str()))
+                .collect();
+            crate::icons::ensure_entries(root, &package, section, &wanted)?;
+        }
+    }
+
+    declare_app(root, dir, framework)?;
+    let config = std::fs::read(root.join(CONFIG_FILE)).context("reading updated fiducial.toml")?;
+    lock.rehash("fiducial.toml", &config, PLATFORM_VERSION);
+    lock.save(&root.join("fiducial.lock"))
+        .context("writing fiducial.lock")?;
+    println!("  ✓ [apps.{dir}] framework = \"{framework}\"");
+    println!(
+        "\n  {written} file(s) in {}. Run `fid derive` to write the product's facts into it.",
+        app_dir(dir)
+    );
+    Ok(())
+}
+
+/// `package.json` with its `name` replaced, every other byte kept.
+fn rename_package(json: &str, name: &str) -> Result<String> {
+    let value: serde_json::Value =
+        serde_json::from_str(json).context("reading the app's package.json")?;
+    let Some(old) = value.get("name").and_then(|n| n.as_str()) else {
+        return Ok(json.to_string());
+    };
+    Ok(json.replacen(
+        &format!("\"name\": \"{old}\""),
+        &format!("\"name\": \"{name}\""),
+        1,
+    ))
+}
+
+/// Add `[apps.<dir>] framework = "<framework>"` to `fiducial.toml`, keeping
+/// every other byte.
+fn declare_app(root: &Path, dir: &str, framework: &str) -> Result<()> {
+    let path = root.join(CONFIG_FILE);
+    let raw = std::fs::read_to_string(&path).context("reading fiducial.toml")?;
+    let mut doc: toml_edit::DocumentMut = raw.parse().context("parsing fiducial.toml")?;
+    let apps = doc
+        .entry("apps")
+        .or_insert_with(|| {
+            let mut t = toml_edit::Table::new();
+            t.set_implicit(true);
+            toml_edit::Item::Table(t)
+        })
+        .as_table_mut()
+        .context("`apps` in fiducial.toml is not a table")?;
+    let mut app = toml_edit::Table::new();
+    app["framework"] = toml_edit::value(framework);
+    apps.insert(dir, toml_edit::Item::Table(app));
+    std::fs::write(&path, doc.to_string()).context("writing fiducial.toml")
+}
+
 fn backfill_conditional_templates(
     root: &Path,
     new_id: &str,

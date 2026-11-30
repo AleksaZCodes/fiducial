@@ -88,6 +88,7 @@ fn run_derive(
 ) -> Result<()> {
     let version = env!("CARGO_PKG_VERSION");
     let mut any_error = false;
+    let (web_framework, mirrors) = named_apps(root);
 
     for pipeline in pipelines {
         print!("  ▶ {} ({})", pipeline.name, pipeline.executor);
@@ -134,6 +135,18 @@ fn run_derive(
                     match std::fs::read(&abs) {
                         Ok(content) => {
                             lock.record_artifact(out, &content, &pipeline.name, version);
+                            for app in &mirrors {
+                                let Some(copy) = crate::apps::mirror_path(out, &web_framework, app)
+                                else {
+                                    continue;
+                                };
+                                if let Err(e) = write_mirror(root, &copy, &content) {
+                                    eprintln!("  ⚠ could not write `{copy}`: {e}");
+                                    any_error = true;
+                                    continue;
+                                }
+                                lock.record_artifact(&copy, &content, &pipeline.name, version);
+                            }
                         }
                         Err(e) => {
                             eprintln!("  ⚠ could not read output `{out}`: {e}");
@@ -157,6 +170,29 @@ fn run_derive(
     }
     println!("\n✦ fid derive complete — fiducial.lock updated");
     Ok(())
+}
+
+/// The primary web app's framework and the named apps the product's derived
+/// facts are also written into (`docs/specs/2026-11-30-several-apps-of-one-kind.md`).
+fn named_apps(root: &Path) -> (String, Vec<crate::apps::Mirror>) {
+    match Config::load(&root.join(crate::config::CONFIG_FILE)) {
+        Ok(cfg) => (
+            crate::apps::framework_of(root, &cfg, "web"),
+            crate::apps::mirrors(root, &cfg),
+        ),
+        Err(_) => (String::new(), Vec::new()),
+    }
+}
+
+fn write_mirror(root: &Path, rel: &str, content: &[u8]) -> std::io::Result<()> {
+    let abs = root.join(rel);
+    if let Some(parent) = abs.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if std::fs::read(&abs).is_ok_and(|old| old == content) {
+        return Ok(());
+    }
+    std::fs::write(abs, content)
 }
 
 // ── Inputs ────────────────────────────────────────────────────────────────────
@@ -827,10 +863,21 @@ fn run_check(pipelines: &[&Pipeline], lock: &Lock, root: &Path) -> Result<()> {
             }
         }
         let skip = outputs_not_applicable(pipeline, root);
-        for out in &pipeline.outputs {
-            if skip.contains(out) {
-                continue;
-            }
+        let (web_framework, mirrors) = named_apps(root);
+        let outputs: Vec<String> = pipeline
+            .outputs
+            .iter()
+            .filter(|o| !skip.contains(o))
+            .flat_map(|o| {
+                std::iter::once(o.clone()).chain(
+                    mirrors
+                        .iter()
+                        .filter_map(|app| crate::apps::mirror_path(o, &web_framework, app))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        for out in &outputs {
             let abs = root.join(out);
             match lock.artifacts.get(out.as_str()) {
                 None => {
