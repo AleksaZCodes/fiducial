@@ -13,9 +13,9 @@ $ fid new demo-product
   wrote  .github/workflows/ci.yml
   wrote  fiducial.lock
 
-  ▶ thesis (fid-thesis) ✓
+  ▶ thesis (fid-thesis) ✓ 0 ms
 
-✦ fid derive complete — fiducial.lock updated
+✦ fid derive complete in 0 ms — fiducial.lock updated
 Initialized empty Git repository in /home/you/dev/demo-product/.git/
   git    init (branch: main)
 
