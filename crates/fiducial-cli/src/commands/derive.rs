@@ -8,7 +8,12 @@
 //! exits non-zero if any artifact is stale or missing. CI uses this.
 
 use anyhow::{bail, Context, Result};
-use std::{collections::BTreeMap, path::Path, process::Command};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    process::Command,
+    time::{Duration, Instant},
+};
 
 use fiducial_eda::validate as validate_board_interface;
 use fiducial_geometry::{BoardOutline, Side, ToleranceClass};
@@ -89,6 +94,7 @@ fn run_derive(
     let version = env!("CARGO_PKG_VERSION");
     let mut any_error = false;
     let (web_framework, mirrors) = named_apps(root);
+    let started = Instant::now();
 
     for pipeline in pipelines {
         print!("  ▶ {} ({})", pipeline.name, pipeline.executor);
@@ -98,9 +104,10 @@ fn run_derive(
             None => root.to_path_buf(),
         };
 
+        let pipeline_started = Instant::now();
         match run_pipeline_command(pipeline, &working_dir) {
             Ok(_) => {
-                println!(" ✓");
+                println!(" ✓ {}", format_duration(pipeline_started.elapsed()));
                 // Re-recorded from scratch: an input this run no longer reads
                 // (a deleted catalogue, a dropped favicon) must stop being one.
                 lock.forget_inputs_of(&pipeline.name);
@@ -168,8 +175,20 @@ fn run_derive(
     if any_error {
         bail!("one or more pipelines failed");
     }
-    println!("\n✦ fid derive complete — fiducial.lock updated");
+    println!(
+        "\n✦ fid derive complete in {} — fiducial.lock updated",
+        format_duration(started.elapsed())
+    );
     Ok(())
+}
+
+/// `12 ms` below a second, `0.3 s` from there up.
+fn format_duration(d: Duration) -> String {
+    if d < Duration::from_secs(1) {
+        format!("{} ms", d.as_millis())
+    } else {
+        format!("{:.1} s", d.as_secs_f64())
+    }
 }
 
 /// The primary web app's framework and the named apps the product's derived
@@ -3627,5 +3646,18 @@ mod input_pattern_tests {
     fn a_plain_path_is_kept_even_when_missing() {
         let d = tree(&[]);
         assert_eq!(expand(&d, &["content.toml"]), ["content.toml"]);
+    }
+}
+
+#[cfg(test)]
+mod duration_tests {
+    use super::{format_duration, Duration};
+
+    #[test]
+    fn reads_in_ms_below_a_second_then_seconds() {
+        assert_eq!(format_duration(Duration::from_millis(12)), "12 ms");
+        assert_eq!(format_duration(Duration::from_millis(999)), "999 ms");
+        assert_eq!(format_duration(Duration::from_millis(1000)), "1.0 s");
+        assert_eq!(format_duration(Duration::from_millis(12_340)), "12.3 s");
     }
 }

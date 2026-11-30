@@ -25,8 +25,9 @@
 //! # What is normalized, and why that is safe
 //!
 //! A capture must be reproducible on another machine and on another day, so
-//! three things are replaced with stable placeholders: the temporary directory
-//! path, the git commit hash, and the platform version. Everything else —
+//! four things are replaced with stable placeholders: the temporary directory
+//! path, the git commit hash, the platform version, and the durations `fid
+//! derive` prints (`✓ 12 ms` becomes `✓ 0 ms`). Everything else —
 //! wording, alignment, section order, findings — is byte-compared. Those are
 //! the parts a reader relies on, and they are the parts that drift.
 
@@ -138,6 +139,7 @@ fn normalize(raw: &str, scratch: &Path, product: &Path) -> String {
                     }
                 }
             }
+            let line = &stable_durations(line);
             // The platform version moves with every release.
             //
             // Only the platform version. A scaffolded product's own version is
@@ -156,6 +158,36 @@ fn normalize(raw: &str, scratch: &Path, product: &Path) -> String {
     if !out.ends_with('\n') {
         out.push('\n');
     }
+    out
+}
+
+/// The number in `✓ 12 ms`, `✓ 1.4 s` and `complete in 0.3 s` becomes `0`, the
+/// unit stays: the timing is shown in the guides, its value changes every run.
+fn stable_durations(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some((at, marker)) = ["✓ ", "complete in "]
+        .iter()
+        .filter_map(|m| rest.find(m).map(|i| (i, *m)))
+        .min_by_key(|(i, _)| *i)
+    {
+        let after = at + marker.len();
+        out.push_str(&rest[..after]);
+        rest = &rest[after..];
+        let number = rest
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .unwrap_or(rest.len());
+        let unit = ["ms", "s"].into_iter().find(|u| {
+            rest[number..]
+                .strip_prefix(' ')
+                .is_some_and(|r| r.starts_with(u))
+        });
+        if number > 0 && unit.is_some() {
+            out.push('0');
+            rest = &rest[number..];
+        }
+    }
+    out.push_str(rest);
     out
 }
 
@@ -452,5 +484,18 @@ fn documents_embed_the_current_captures() {
          Regenerate with:\n  \
          FIDUCIAL_WRITE_CAPTURES=1 cargo test -p fiducial-cli --test captures\n",
         stale.join("\n")
+    );
+}
+
+#[test]
+fn durations_are_replaced_and_nothing_else() {
+    assert_eq!(stable_durations("  ▶ a (b) ✓ 12 ms"), "  ▶ a (b) ✓ 0 ms");
+    assert_eq!(
+        stable_durations("✦ fid derive complete in 1.4 s — fiducial.lock updated"),
+        "✦ fid derive complete in 0 s — fiducial.lock updated"
+    );
+    assert_eq!(
+        stable_durations("  ✓ 3 files written"),
+        "  ✓ 3 files written"
     );
 }
