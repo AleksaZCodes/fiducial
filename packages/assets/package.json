@@ -1,6 +1,6 @@
 {
   "name": "@fiducial/assets",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "One asset model for images, video, public documents and declared previews \u2014 framework-independent, accessible, verified against a signed declaration",
   "license": "MIT",
   "author": "Aleksa Zdravkovic",
