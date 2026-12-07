@@ -135,6 +135,30 @@ There is no Rust counterpart: `fiducial-identity` is `no_std` and a device
 cannot run SQL. A device *receives* the grants it needs rather than querying
 for them. `can()` stays the shared half.
 
+## Public pages: `[access] public_read`
+
+`can()` refuses an anonymous caller and always will — it is the rule that
+stops "device zero" holding a grant. A status board anyone may open is not a
+grant, so it is declared once beside the grants:
+
+```toml
+[access]
+public_read = ["status_board", "catalog:read"]   # `:read` is only a spelling
+```
+
+`fid derive` emits the list as `publicRead` / `accessPolicy` in
+`identity.generated.ts` (and a Rust `PUBLIC_READ` if the pipeline declares an
+`.rs` output). Call `authorize(accessPolicy, name, principal, action, resource,
+grants)` instead of `explain()` where a public page can be hit:
+
+- anonymous + not a read → denied, `anonymous_write`, before anything else;
+- anonymous + read → allowed (`public_read`) only for a listed name;
+- identified → `explain()` decides; a listed name only rescues a *denied read*.
+
+`:write`, `:admin` or any other suffix fails derive naming the entry — public
+write is not something to declare by accident. Both languages replay
+`docs/identity/access-vectors.json`.
+
 ## Tests
 
 ```sh

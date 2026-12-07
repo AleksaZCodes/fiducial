@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import {
   can,
+  authorize,
   explain,
   effectiveRole,
   isIdentified,
@@ -31,6 +32,34 @@ const here = dirname(fileURLToPath(import.meta.url))
 const vectors = JSON.parse(
   readFileSync(join(here, '../../../docs/identity/vectors.json'), 'utf8'),
 )
+
+const access = JSON.parse(
+  readFileSync(join(here, '../../../docs/identity/access-vectors.json'), 'utf8'),
+)
+
+describe('@fiducial/identity public_read', () => {
+  const policy = { publicRead: access.public_read }
+  const grants = access.grants.map((g) => ({
+    principal: g.principal,
+    resource: g.resource,
+    role: g.role,
+    expiresAt: g.expires_at ?? null,
+    delegatedBy: g.delegated_by ?? null,
+  }))
+  it('the access vectors are populated', () => {
+    assert.ok(access.probes.length >= 30)
+  })
+  for (const p of access.probes) {
+    it(`${p.principal.kind} ${p.action} ${p.name} -> ${p.reason}`, () => {
+      const d = authorize(policy, p.name, p.principal, p.action, access.resource, grants, null)
+      assert.equal(d.allowed, p.allowed)
+      assert.equal(d.reason, p.reason)
+    })
+  }
+  it('can() still refuses anonymous even for a listed name', () => {
+    assert.equal(can(ANONYMOUS, 'read', access.resource, grants, null), false)
+  })
+})
 
 describe('@fiducial/identity', () => {
   describe('conformance with the Rust rule', () => {

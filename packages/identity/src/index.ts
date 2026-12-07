@@ -79,7 +79,9 @@ export type Reason =
   | "expired"
   | "no_clock"
   | "delegator_lacks_authority"
-  | "delegation_too_deep";
+  | "delegation_too_deep"
+  | "public_read"
+  | "anonymous_write";
 
 /** Why a principal may or may not act — the audit record. */
 export interface Decision {
@@ -183,6 +185,54 @@ export function can(
   now: Timestamp | null = null,
 ): boolean {
   return explain(principal, action, resource, grants, now).allowed;
+}
+
+/**
+ * What a product declared readable by anyone: `[access] public_read`.
+ *
+ * `can()` refuses an anonymous principal outright and keeps doing so; a
+ * public page is not a grant, so it is decided by `authorize()` beside it.
+ * `fid derive` emits the list (`publicRead` in `identity.generated.ts`).
+ * Mirrors `AccessPolicy` in Rust.
+ */
+export interface AccessPolicy {
+  readonly publicRead: readonly string[];
+}
+
+/**
+ * `explain` plus the product's public-read declaration. Mirrors `authorize`
+ * in Rust, and is pinned to it by `docs/identity/access-vectors.json`.
+ *
+ * 1. Not identified and not a read → denied, `anonymous_write`.
+ * 2. Identified → `explain` decides; only a *denied read* of a listed name
+ *    falls back to `public_read`. A grant is never weakened.
+ * 3. Not identified, read → allowed only if the name is listed.
+ *
+ * Writes and admin actions are never public, whoever asks.
+ */
+export function authorize(
+  policy: AccessPolicy,
+  name: string,
+  principal: Principal,
+  action: Action,
+  resource: Resource,
+  grants: readonly Grant[],
+  now: Timestamp | null = null,
+): Decision {
+  const isPublic = policy.publicRead.includes(name);
+  if (!isIdentified(principal)) {
+    if (action !== "read") {
+      return { allowed: false, reason: "anonymous_write", via: null };
+    }
+    return isPublic
+      ? { allowed: true, reason: "public_read", via: null }
+      : { allowed: false, reason: "not_identified", via: null };
+  }
+  const decision = explain(principal, action, resource, grants, now);
+  if (!decision.allowed && action === "read" && isPublic) {
+    return { allowed: true, reason: "public_read", via: null };
+  }
+  return decision;
 }
 
 /** How specific a denial is — the most specific one is the one reported. */

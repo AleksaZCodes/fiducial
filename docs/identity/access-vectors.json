@@ -1,0 +1,327 @@
+{
+  "grants": [
+    {
+      "delegated_by": null,
+      "expires_at": null,
+      "principal": {
+        "id": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+        "kind": "user"
+      },
+      "resource": {
+        "id": "dadadadadadadada",
+        "kind": "device"
+      },
+      "role": "viewer"
+    }
+  ],
+  "note": "Generated from crates/fiducial-identity. Do not edit by hand — run FIDUCIAL_WRITE_VECTORS=1 cargo test -p fiducial-identity --test access_vectors",
+  "probes": [
+    {
+      "action": "read",
+      "allowed": true,
+      "name": "status_board",
+      "principal": {
+        "kind": "anonymous"
+      },
+      "reason": "public_read"
+    },
+    {
+      "action": "write",
+      "allowed": false,
+      "name": "status_board",
+      "principal": {
+        "kind": "anonymous"
+      },
+      "reason": "anonymous_write"
+    },
+    {
+      "action": "admin",
+      "allowed": false,
+      "name": "status_board",
+      "principal": {
+        "kind": "anonymous"
+      },
+      "reason": "anonymous_write"
+    },
+    {
+      "action": "read",
+      "allowed": false,
+      "name": "device_settings",
+      "principal": {
+        "kind": "anonymous"
+      },
+      "reason": "not_identified"
+    },
+    {
+      "action": "write",
+      "allowed": false,
+      "name": "device_settings",
+      "principal": {
+        "kind": "anonymous"
+      },
+      "reason": "anonymous_write"
+    },
+    {
+      "action": "admin",
+      "allowed": false,
+      "name": "device_settings",
+      "principal": {
+        "kind": "anonymous"
+      },
+      "reason": "anonymous_write"
+    },
+    {
+      "action": "read",
+      "allowed": true,
+      "name": "status_board",
+      "principal": {
+        "id": "0000000000000000",
+        "kind": "device"
+      },
+      "reason": "public_read"
+    },
+    {
+      "action": "write",
+      "allowed": false,
+      "name": "status_board",
+      "principal": {
+        "id": "0000000000000000",
+        "kind": "device"
+      },
+      "reason": "anonymous_write"
+    },
+    {
+      "action": "admin",
+      "allowed": false,
+      "name": "status_board",
+      "principal": {
+        "id": "0000000000000000",
+        "kind": "device"
+      },
+      "reason": "anonymous_write"
+    },
+    {
+      "action": "read",
+      "allowed": false,
+      "name": "device_settings",
+      "principal": {
+        "id": "0000000000000000",
+        "kind": "device"
+      },
+      "reason": "not_identified"
+    },
+    {
+      "action": "write",
+      "allowed": false,
+      "name": "device_settings",
+      "principal": {
+        "id": "0000000000000000",
+        "kind": "device"
+      },
+      "reason": "anonymous_write"
+    },
+    {
+      "action": "admin",
+      "allowed": false,
+      "name": "device_settings",
+      "principal": {
+        "id": "0000000000000000",
+        "kind": "device"
+      },
+      "reason": "anonymous_write"
+    },
+    {
+      "action": "read",
+      "allowed": true,
+      "name": "status_board",
+      "principal": {
+        "id": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+        "kind": "user"
+      },
+      "reason": "granted"
+    },
+    {
+      "action": "write",
+      "allowed": false,
+      "name": "status_board",
+      "principal": {
+        "id": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+        "kind": "user"
+      },
+      "reason": "role_too_weak"
+    },
+    {
+      "action": "admin",
+      "allowed": false,
+      "name": "status_board",
+      "principal": {
+        "id": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+        "kind": "user"
+      },
+      "reason": "role_too_weak"
+    },
+    {
+      "action": "read",
+      "allowed": true,
+      "name": "device_settings",
+      "principal": {
+        "id": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+        "kind": "user"
+      },
+      "reason": "granted"
+    },
+    {
+      "action": "write",
+      "allowed": false,
+      "name": "device_settings",
+      "principal": {
+        "id": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+        "kind": "user"
+      },
+      "reason": "role_too_weak"
+    },
+    {
+      "action": "admin",
+      "allowed": false,
+      "name": "device_settings",
+      "principal": {
+        "id": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+        "kind": "user"
+      },
+      "reason": "role_too_weak"
+    },
+    {
+      "action": "read",
+      "allowed": true,
+      "name": "status_board",
+      "principal": {
+        "id": "dadadadadadadada",
+        "kind": "device"
+      },
+      "reason": "device_reading_itself"
+    },
+    {
+      "action": "write",
+      "allowed": false,
+      "name": "status_board",
+      "principal": {
+        "id": "dadadadadadadada",
+        "kind": "device"
+      },
+      "reason": "no_grant"
+    },
+    {
+      "action": "admin",
+      "allowed": false,
+      "name": "status_board",
+      "principal": {
+        "id": "dadadadadadadada",
+        "kind": "device"
+      },
+      "reason": "no_grant"
+    },
+    {
+      "action": "read",
+      "allowed": true,
+      "name": "device_settings",
+      "principal": {
+        "id": "dadadadadadadada",
+        "kind": "device"
+      },
+      "reason": "device_reading_itself"
+    },
+    {
+      "action": "write",
+      "allowed": false,
+      "name": "device_settings",
+      "principal": {
+        "id": "dadadadadadadada",
+        "kind": "device"
+      },
+      "reason": "no_grant"
+    },
+    {
+      "action": "admin",
+      "allowed": false,
+      "name": "device_settings",
+      "principal": {
+        "id": "dadadadadadadada",
+        "kind": "device"
+      },
+      "reason": "no_grant"
+    },
+    {
+      "action": "read",
+      "allowed": true,
+      "name": "status_board",
+      "principal": {
+        "id": "5c5c5c5c5c5c5c5c",
+        "kind": "service"
+      },
+      "reason": "public_read"
+    },
+    {
+      "action": "write",
+      "allowed": false,
+      "name": "status_board",
+      "principal": {
+        "id": "5c5c5c5c5c5c5c5c",
+        "kind": "service"
+      },
+      "reason": "no_grant"
+    },
+    {
+      "action": "admin",
+      "allowed": false,
+      "name": "status_board",
+      "principal": {
+        "id": "5c5c5c5c5c5c5c5c",
+        "kind": "service"
+      },
+      "reason": "no_grant"
+    },
+    {
+      "action": "read",
+      "allowed": false,
+      "name": "device_settings",
+      "principal": {
+        "id": "5c5c5c5c5c5c5c5c",
+        "kind": "service"
+      },
+      "reason": "no_grant"
+    },
+    {
+      "action": "write",
+      "allowed": false,
+      "name": "device_settings",
+      "principal": {
+        "id": "5c5c5c5c5c5c5c5c",
+        "kind": "service"
+      },
+      "reason": "no_grant"
+    },
+    {
+      "action": "admin",
+      "allowed": false,
+      "name": "device_settings",
+      "principal": {
+        "id": "5c5c5c5c5c5c5c5c",
+        "kind": "service"
+      },
+      "reason": "no_grant"
+    }
+  ],
+  "public_read": [
+    "status_board"
+  ],
+  "resource": {
+    "id": "dadadadadadadada",
+    "kind": "device"
+  },
+  "rules": [
+    "an unidentified principal is refused any action that is not a read, whatever is listed",
+    "an unidentified principal may read exactly the names listed in public_read",
+    "an identified principal is decided by explain(); a listed name only rescues a denied read",
+    "a listing never widens write or admin, for anyone"
+  ]
+}

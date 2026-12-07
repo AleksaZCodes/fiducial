@@ -37,6 +37,9 @@ pub struct Config {
     /// `[identity]` — where this product keeps its permission rows.
     #[serde(default, skip_serializing_if = "Identity::is_empty")]
     pub identity: Identity,
+    /// `[access]` — what anyone may read without signing in.
+    #[serde(default, skip_serializing_if = "Access::is_empty")]
+    pub access: Access,
     /// `[ai]` — the model this product talks to, and how it identifies itself.
     #[serde(default, skip_serializing_if = "Ai::is_empty")]
     pub ai: Ai,
@@ -466,6 +469,65 @@ pub struct Identity {
     /// UUID and `principal_id` holds 32 hex characters.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub current_user_sql: String,
+}
+
+/// `[access]` — the product's public-read declaration.
+///
+/// `can()` refuses anonymous callers and always will; a public page is not a
+/// grant. This is where a product says which of its own resources are the
+/// exception, once, so the Worker, the app and firmware read one list.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Access {
+    /// Resources anyone may read, signed in or not: `"status_board"` or
+    /// `"status_board:read"`. Names are lowercase snake_case and unique.
+    /// Read is the only level there is: `:write` and `:admin` are refused,
+    /// because public write is not a policy a product should be able to
+    /// declare by accident.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub public_read: Vec<String>,
+}
+
+impl Access {
+    pub fn is_empty(&self) -> bool {
+        self.public_read.is_empty()
+    }
+
+    /// The resource names, with any `:read` suffix removed, after validating
+    /// every entry. The error names the entry.
+    pub fn public_read_names(&self) -> anyhow::Result<Vec<String>> {
+        let mut names: Vec<String> = Vec::new();
+        for entry in &self.public_read {
+            let (name, level) = match entry.split_once(':') {
+                Some((n, l)) => (n, Some(l)),
+                None => (entry.as_str(), None),
+            };
+            match level {
+                None | Some("read") => {}
+                Some(other) => anyhow::bail!(
+                    "[access] public_read entry `{entry}`: `{other}` is not a level \
+                     anyone may have without signing in — public access is read only. \
+                     Write `\"{name}\"` or `\"{name}:read\"`."
+                ),
+            }
+            let snake = !name.is_empty()
+                && name.starts_with(|c: char| c.is_ascii_lowercase())
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            if !snake {
+                anyhow::bail!(
+                    "[access] public_read entry `{entry}`: `{name}` is not a lowercase \
+                     snake_case resource name (a-z, 0-9, `_`; starts with a letter)."
+                );
+            }
+            if names.iter().any(|n| n == name) {
+                anyhow::bail!("[access] public_read lists `{name}` more than once.");
+            }
+            names.push(name.to_string());
+        }
+        Ok(names)
+    }
 }
 
 impl Identity {
