@@ -133,12 +133,6 @@ importers:
 
   packages/cli: {}
 
-  packages/fiducial:
-    devDependencies:
-      typescript:
-        specifier: 'catalog:'
-        version: 7.0.2
-
   packages/headless:
     devDependencies:
       typescript:

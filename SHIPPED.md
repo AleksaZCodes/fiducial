@@ -24,7 +24,7 @@ numbering is unchanged._
 | Repo `AleksaZCodes/fiducial` (public, MIT) | ✅ https://github.com/AleksaZCodes/fiducial |
 | `MISSION.md`, `STACK.md`, `LICENSE`, `IP-POLICY.md` | ✅ |
 | `crates/fiducial` v0.1.0 → crates.io | ❌ **not on crates.io** — recorded as published, verified absent 2026-09-16. **Resolved 2026-09-16:** never published, not published-then-removed — all fifteen names return "does not exist" and a yanked crate still resolves. This row recorded an intention. See `docs/specs/2026-09-16-the-rust-crates-release-in-lockstep.md` |
-| `@fiducial/fiducial` v0.1.0 → js registry (`@fiducial` org created) | ✅ published |
+| `@fiducial/fiducial` v0.1.0 → js registry (`@fiducial` org created) | ✅ published · placeholder, deprecated and removed from the repo 2026-12-07 |
 | Design spec → `docs/specs/2026-09-06-fiducial-design.md` | ✅ |
 
 **Phase 1 — complete ✅ (2026-09-06)**
@@ -1137,7 +1137,6 @@ fiducial/
 │   ├── rp2040/              Embassy blink — thumbv6m-none-eabi
 │   └── stm32/               Embassy blink — thumbv7em-none-eabihf
 ├── packages/
-│   ├── fiducial/            @fiducial/fiducial npm placeholder
 │   ├── cli/                 @fiducial/cli npm shim for `fid`
 │   ├── tokens/              @fiducial/tokens — L1 design tokens + theme CSS
 │   ├── headless/            @fiducial/headless — L2 Result<T,E> + OfflineQueue<T>
