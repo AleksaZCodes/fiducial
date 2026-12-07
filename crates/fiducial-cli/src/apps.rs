@@ -55,6 +55,19 @@ pub struct App {
     pub calls: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub provisions_hosts: bool,
+    #[serde(default, skip_serializing_if = "crate::config::Deploy::is_empty")]
+    pub deploy: crate::config::Deploy,
+}
+
+pub fn shape_of(framework: &str) -> &'static str {
+    match framework {
+        "next" => "nextjs",
+        "sveltekit" => "sveltekit",
+        "astro" => "astro",
+        "react-router" => "reactrouter",
+        "tanstack-start" => "tanstackstart",
+        _ => "worker",
+    }
 }
 
 /// What a field can be: `implemented` is selectable today, `intended` is a named

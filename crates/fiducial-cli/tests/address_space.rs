@@ -159,13 +159,22 @@ fn each_unit_gets_its_own_router_module_and_headers() {
     assert!(web.contains("export const unit = \"web\""));
     assert!(gift.contains("export const unit = \"gift\""));
     assert!(gift.contains("{ host: \"from.aleksa.works\", path: \"/to\", unit: \"gift\" }"));
-    assert!(!web.contains("path: \"/to\""), "web is not on the gifts host");
+    assert!(
+        !web.contains("path: \"/to\""),
+        "web is not on the gifts host"
+    );
 
     let web_headers = read(&root, "apps/web/public/_headers");
-    assert!(web_headers.contains("connect-src 'self' https://from.aleksa.works;"), "{web_headers}");
+    assert!(
+        web_headers.contains("connect-src 'self' https://from.aleksa.works;"),
+        "{web_headers}"
+    );
     assert!(web_headers.contains("frame-ancestors 'none'"));
     let gift_headers = read(&root, "apps/gift/public/_headers");
-    assert!(gift_headers.contains("frame-ancestors 'self' https://aleksa.works;"), "{gift_headers}");
+    assert!(
+        gift_headers.contains("frame-ancestors 'self' https://aleksa.works;"),
+        "{gift_headers}"
+    );
     assert!(gift_headers.contains("X-Frame-Options: SAMEORIGIN"));
 
     let check = run(&root, &["derive", "--check"]);
@@ -184,7 +193,9 @@ fn moving_a_mount_makes_the_derived_modules_stale_until_derived() {
     assert!(t.contains("fiducial.toml#mounts"), "{t}");
     assert!(run(&root, &["derive"]).status.success());
     assert!(run(&root, &["derive", "--check"]).status.success());
-    assert!(read(&root, "apps/gift/src/generated/address.generated.ts").contains("path: \"/gifts\""));
+    assert!(
+        read(&root, "apps/gift/src/generated/address.generated.ts").contains("path: \"/gifts\"")
+    );
 }
 
 #[test]
@@ -195,7 +206,10 @@ fn a_route_inside_a_more_specific_mount_of_another_unit_fails_the_check() {
     let config = std::fs::read_to_string(&path).unwrap();
     let config = config
         .replace("gifts = \"from.aleksa.works\"\n", "")
-        .replace("host = \"gifts\"\npath = \"/to\"", "host = \"main\"\npath = \"/to\"");
+        .replace(
+            "host = \"gifts\"\npath = \"/to\"",
+            "host = \"main\"\npath = \"/to\"",
+        );
     std::fs::write(&path, config).unwrap();
     let pages = root.join("apps/web/src/pages/to");
     std::fs::create_dir_all(&pages).unwrap();
@@ -221,10 +235,20 @@ fn a_cookie_domain_over_an_isolated_host_fails_naming_both() {
     );
     let path = root.join("fiducial.toml");
     let config = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, config.replace("gifts = \"from.aleksa.works\"\n", "gifts = \"from.aleksa.works\"\ndash = \"app.aleksa.works\"\n")).unwrap();
+    std::fs::write(
+        &path,
+        config.replace(
+            "gifts = \"from.aleksa.works\"\n",
+            "gifts = \"from.aleksa.works\"\ndash = \"app.aleksa.works\"\n",
+        ),
+    )
+    .unwrap();
     let out = run(&root, &["derive", "--check"]);
     let t = text(&out);
     assert!(!out.status.success(), "{t}");
     assert!(t.contains("Domain=aleksa.works"), "{t}");
-    assert!(t.contains("`from.aleksa.works`, served by isolated app `gift`"), "{t}");
+    assert!(
+        t.contains("`from.aleksa.works`, served by isolated app `gift`"),
+        "{t}"
+    );
 }

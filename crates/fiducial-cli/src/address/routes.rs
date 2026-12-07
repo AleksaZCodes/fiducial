@@ -10,7 +10,10 @@ pub struct Route {
 }
 
 fn segment(name: &str) -> Option<(Option<Seg>, bool)> {
-    if name.starts_with('_') || (name.starts_with('(') && name.ends_with(')')) || name.starts_with('@') {
+    if name.starts_with('_')
+        || (name.starts_with('(') && name.ends_with(')'))
+        || name.starts_with('@')
+    {
         return Some((None, false));
     }
     if name.starts_with("[[...") || name.starts_with("[...") {
@@ -107,12 +110,10 @@ pub fn enumerate(root: &Path, unit: &str, framework: &str) -> Option<Vec<Route>>
                 files(&base, "", &mut all);
                 for f in all {
                     let (dirs, file) = f.rsplit_once('/').unwrap_or(("", f.as_str()));
-                    let is_route = file
-                        .rsplit_once('.')
-                        .is_some_and(|(n, e)| {
-                            (n == "page" && ["tsx", "jsx", "ts", "js", "mdx"].contains(&e))
-                                || (n == "route" && ["ts", "js"].contains(&e))
-                        });
+                    let is_route = file.rsplit_once('.').is_some_and(|(n, e)| {
+                        (n == "page" && ["tsx", "jsx", "ts", "js", "mdx"].contains(&e))
+                            || (n == "route" && ["ts", "js"].contains(&e))
+                    });
                     if !is_route {
                         continue;
                     }
@@ -137,30 +138,44 @@ pub fn enumerate(root: &Path, unit: &str, framework: &str) -> Option<Vec<Route>>
         }
         _ => return None,
     }
-    found.sort_by(|a, b| a.source.cmp(&b.source).then(a.pattern.render().cmp(&b.pattern.render())));
+    found.sort_by(|a, b| {
+        a.source
+            .cmp(&b.source)
+            .then(a.pattern.render().cmp(&b.pattern.render()))
+    });
     found.dedup();
     Some(found)
 }
 
 fn covers_route(m: &ResolvedMount, r: &Route) -> bool {
     m.pattern.0.len() <= r.pattern.0.len()
-        && m.pattern.0.iter().zip(&r.pattern.0).all(|(a, b)| match (a, b) {
-            (Seg::Star, _) => true,
-            (Seg::Lit(x), Seg::Lit(y)) => x == y,
-            (Seg::Lit(_), Seg::Star) => false,
-        })
+        && m.pattern
+            .0
+            .iter()
+            .zip(&r.pattern.0)
+            .all(|(a, b)| match (a, b) {
+                (Seg::Star, _) => true,
+                (Seg::Lit(x), Seg::Lit(y)) => x == y,
+                (Seg::Lit(_), Seg::Star) => false,
+            })
 }
 
 impl Space {
     pub fn route_conflicts(&self, unit: &str, routes: &[Route]) -> Vec<String> {
         let mut out = Vec::new();
-        let hosts: Vec<_> = self.hosts_of(unit).into_iter().map(|h| h.name.clone()).collect();
+        let hosts: Vec<_> = self
+            .hosts_of(unit)
+            .into_iter()
+            .map(|h| h.name.clone())
+            .collect();
         for host in hosts {
             for r in routes {
                 let covering = |own: bool| {
                     self.mounts
                         .iter()
-                        .filter(|m| m.host.name == host && (m.unit == unit) == own && covers_route(m, r))
+                        .filter(|m| {
+                            m.host.name == host && (m.unit == unit) == own && covers_route(m, r)
+                        })
                         .max_by(|a, b| a.pattern.specificity(&b.pattern))
                 };
                 let (Some(mine), Some(other)) = (covering(true), covering(false)) else {
@@ -234,13 +249,23 @@ mod tests {
     #[test]
     fn next_and_sveltekit_routes_drop_groups_and_read_dynamic_segments() {
         let t = tempfile::tempdir().unwrap();
-        for f in ["src/app/page.tsx", "src/app/(shop)/cart/page.tsx", "src/app/api/[id]/route.ts", "src/app/docs/[[...rest]]/page.tsx"] {
+        for f in [
+            "src/app/page.tsx",
+            "src/app/(shop)/cart/page.tsx",
+            "src/app/api/[id]/route.ts",
+            "src/app/docs/[[...rest]]/page.tsx",
+        ] {
             write(t.path(), &format!("apps/w/{f}"));
         }
         let mut got = rendered(&enumerate(t.path(), "w", "next").unwrap());
         got.sort();
         assert_eq!(got, ["/", "/api/*", "/cart", "/docs/**"]);
-        for f in ["src/routes/+page.svelte", "src/routes/[lang=x]/about/+page.svelte", "src/routes/files/[[opt]]/+page.svelte", "src/routes/api/+server.ts"] {
+        for f in [
+            "src/routes/+page.svelte",
+            "src/routes/[lang=x]/about/+page.svelte",
+            "src/routes/files/[[opt]]/+page.svelte",
+            "src/routes/api/+server.ts",
+        ] {
             write(t.path(), &format!("apps/s/{f}"));
         }
         let mut got = rendered(&enumerate(t.path(), "s", "sveltekit").unwrap());
@@ -259,12 +284,20 @@ mod tests {
         let (s, p) = Space::from_config(&cfg);
         assert!(p.is_empty());
         let t = tempfile::tempdir().unwrap();
-        for f in ["index.astro", "about.astro", "to/index.astro", "[...slug].astro"] {
+        for f in [
+            "index.astro",
+            "about.astro",
+            "to/index.astro",
+            "[...slug].astro",
+        ] {
             write(t.path(), &format!("apps/web/src/pages/{f}"));
         }
         let routes = enumerate(t.path(), "web", "astro").unwrap();
         let c = s.route_conflicts("web", &routes).join("\n");
-        assert!(c.contains("route `/to` on x.test falls inside the mount x.test /to owned by `gift`"), "{c}");
+        assert!(
+            c.contains("route `/to` on x.test falls inside the mount x.test /to owned by `gift`"),
+            "{c}"
+        );
         assert_eq!(c.lines().count(), 1, "{c}");
         write(t.path(), "apps/gift/src/pages/to/[id].astro");
         write(t.path(), "apps/gift/src/pages/index.astro");

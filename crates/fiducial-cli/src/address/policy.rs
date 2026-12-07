@@ -80,7 +80,11 @@ impl Space {
         if unit.trust == Trust::Isolated {
             cors_plain.append(&mut cors_credentialed);
         }
-        for v in [&mut frame_ancestors, &mut cors_credentialed, &mut cors_plain] {
+        for v in [
+            &mut frame_ancestors,
+            &mut cors_credentialed,
+            &mut cors_plain,
+        ] {
             v.sort();
             v.dedup();
         }
@@ -111,9 +115,7 @@ impl Space {
                 bases.entry(h.base.clone()).or_default().push(u.id.clone());
             }
         }
-        let provisioned_shared = self
-            .provisioner()
-            .is_some_and(|u| u.trust == Trust::Shared);
+        let provisioned_shared = self.provisioner().is_some_and(|u| u.trust == Trust::Shared);
         let distinct = bases.len() + usize::from(provisioned_shared);
         if distinct <= 1 {
             return Ok(None);
@@ -140,11 +142,7 @@ impl Space {
         domain.reverse();
         for b in bases.keys() {
             let rev: Vec<&str> = b.split('.').rev().collect();
-            let n = domain
-                .iter()
-                .zip(&rev)
-                .take_while(|(a, b)| a == b)
-                .count();
+            let n = domain.iter().zip(&rev).take_while(|(a, b)| a == b).count();
             domain.truncate(n);
         }
         domain.reverse();
@@ -236,8 +234,14 @@ mod tests {
         ));
         let p = p.join("\n");
         assert!(p.contains("Domain=aleksa.works"), "{p}");
-        assert!(p.contains("wildcard host `*.aleksa.works` (served by `spaces`)"), "{p}");
-        assert!(p.contains("`from.aleksa.works`, served by isolated app `gift`"), "{p}");
+        assert!(
+            p.contains("wildcard host `*.aleksa.works` (served by `spaces`)"),
+            "{p}"
+        );
+        assert!(
+            p.contains("`from.aleksa.works`, served by isolated app `gift`"),
+            "{p}"
+        );
     }
 
     #[test]
@@ -248,7 +252,10 @@ mod tests {
         );
         assert!(p.is_empty(), "{p:?}");
         assert_eq!(s.cookie_domain(), Ok(Some("aleksa.works".to_string())));
-        assert_eq!(s.policy("web").cookie_domain.as_deref(), Some("aleksa.works"));
+        assert_eq!(
+            s.policy("web").cookie_domain.as_deref(),
+            Some("aleksa.works")
+        );
     }
 
     #[test]
@@ -280,7 +287,10 @@ mod tests {
         );
         assert!(p.is_empty(), "{p:?}");
         let web = s.policy("web");
-        assert_eq!(web.connect_src, ["https://api.other.test", "https://e.a.test"]);
+        assert_eq!(
+            web.connect_src,
+            ["https://api.other.test", "https://e.a.test"]
+        );
         assert!(web.frame_ancestors.is_empty());
         let embed = s.policy("embed");
         assert_eq!(embed.frame_ancestors, ["'self'", "https://a.test"]);

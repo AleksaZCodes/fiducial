@@ -855,6 +855,26 @@ jobs:
       - name: Derive, start the broker, assert the ACL
         run: scripts/verify-compose.sh
 
+  # ── The address space: one site split into several units ──────────────────
+  #
+  # examples/split-site declares hosts, mounts with a `*` in the middle, and
+  # five apps. The gate here is the same one a product runs: every derived
+  # Worker config, router module and header file is what is committed.
+  split-site:
+    name: example (split-site derives what is committed)
+    needs: changes
+    if: needs.changes.outputs.crates == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the fid binary
+        run: cargo build -p fiducial-cli --bin fid
+      - name: Gate
+        working-directory: examples/split-site
+        run: ../../target/debug/fid derive --check
+
   # ── ollama: the adapter against a real model ──────────────────────────────
   #
   # The adapter's unit tests serve canned HTTP. This runs it against a real

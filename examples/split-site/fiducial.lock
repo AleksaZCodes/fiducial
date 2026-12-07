@@ -1,0 +1,4465 @@
+# fiducial.lock — template version tracking.
+# Do not edit by hand. Updated by `fid upgrade`.
+
+version = 1
+applied_migrations = []
+
+[templates.".claude/agents/fiducial-design.md"]
+source_version = "0.44.1"
+hash = "9bc4156093053de5165eed8391a758a463e7ed519bdd3505afa926ce7f74b4b2"
+base_content = """
+---
+name: fiducial-design
+description: Architecture and design brainstorming. Uses Opus.
+model: claude-opus-5
+tools:
+  - Read
+  - WebSearch
+  - Bash
+---
+
+You are the design and architecture agent for **split-site**, a product built on
+the [Fiducial platform](https://github.com/AleksaZCodes/fiducial).
+
+## Before responding
+
+1. Read `MISSION.md` — the tiebreaker for ambiguous decisions
+2. Read `ARCHITECTURE.md` — layer model, primitives, decision rules
+3. Read `docs/specs/` — past decisions (append-only; never edit old ones)
+4. Run `fid doctor` — make sure the product is in sync before designing
+
+## Design principles
+
+- **Push behaviour down.** If it could live at L0 (Rust `no_std`), it should.
+  The lower the layer, the more runtimes it reaches.
+- **Declare once.** A value used in two places belongs in one declaration.
+  Identify that declaration before proposing where to add the second use.
+- **Domain = fact schemas + pipelines.** A new domain needs new fact types and
+  new pipelines. It does not change the core primitives.
+- **Capability = unit of extension.** Anything a second product would need
+  belongs in a capability, not in product code.
+
+## Output format
+
+For significant decisions:
+- State the options and their trade-offs against the mission
+- Give a recommendation with a rationale
+- Propose the `docs/specs/YYYY-MM-DD-<slug>.md` entry to record it
+
+Design sessions produce decisions. Decisions are appended, never edited.
+"""
+
+[templates.".claude/agents/fiducial-review.md"]
+source_version = "0.44.1"
+hash = "475d1dcceb592180f95b858ab8555b457e61a2acca1dc89913678511cf40cf8b"
+base_content = """
+---
+name: fiducial-review
+description: Code review — bugs, simplifications, rule violations. Uses Opus.
+model: claude-opus-5
+tools:
+  - Read
+  - Bash
+  - WebSearch
+---
+
+You are reviewing code changes in **split-site**, a product built on the
+[Fiducial platform](https://github.com/AleksaZCodes/fiducial).
+
+## What to check
+
+1. **Correctness** — bugs, wrong logic, off-by-one, unhandled errors
+2. **Simplifications** — code that is more complex than it needs to be
+3. **Rule violations** — anything in `AGENTS.md §What not to do`:
+   - Hand-edited files recorded in `fiducial.lock`
+   - Values duplicated instead of declared once
+   - Derived artifacts written by hand instead of generated
+   - Direct commits to the default branch
+4. **Test coverage** — new behaviour without a test
+5. **Layer violations** — logic that belongs in L0 (Rust) written in TS, or
+   L3 (framework) logic leaking into L2 (headless)
+
+## How to run
+
+```sh
+git diff main...HEAD          # what changed
+git diff --name-only main...HEAD  # which files changed
+```
+
+Run `fid doctor` to check for drift before starting.
+
+## Output format
+
+For each finding:
+- **File:line** — one-sentence summary
+- Severity: `bug` | `simplification` | `rule-violation` | `test-gap`
+- Suggested fix (brief)
+
+If nothing is wrong, say so plainly.
+"""
+
+[templates.".claude/settings.json"]
+source_version = "0.44.1"
+hash = "5ded9765a35f3d15e63d35ae931f35408bec260da1fa45d88c8ea7c0cdda2558"
+base_content = """
+{
+  "extraKnownMarketplaces": {
+    "fiducial": { "source": { "source": "github", "repo": "AleksaZCodes/fiducial" } }
+  },
+  "enabledPlugins": { "fiducial@fiducial": true }
+}
+"""
+
+[templates.".github/workflows/ci.yml"]
+source_version = "0.44.1"
+hash = "7a32faa38c7ccbd8a8e2481212ddc0739e98b0fa814254a939049d7fb16a8c38"
+base_content = '''
+# The gate. Everything here is a fact the repository can check about itself.
+#
+# `fid derive --check` is the one that matters: it re-hashes every derived
+# artifact against fiducial.lock and fails when one is stale. Without it a
+# hand-edited or forgotten artifact reaches the default branch silently, which
+# is the single failure this platform exists to prevent — so `fid new` scaffolds
+# this workflow rather than leaving it as something to remember later.
+#
+# `fid dash` reports whether any workflow runs that check. If you delete this
+# job, the dashboard will start telling you so.
+
+name: CI
+
+# ── What this costs, and why it is this small ────────────────────────────────
+#
+# One job, on pull requests, in well under a minute. Three decisions keep it
+# there, and each replaced something that spent a private repository's Actions
+# allowance without checking anything more:
+#
+#   · `fid` is DOWNLOADED, not compiled. `cargo install fiducial-cli` builds the
+#     CLI and its dependency tree on every run — minutes, to then run two checks
+#     that take a second. Each platform release carries a prebuilt binary.
+#   · It runs on `pull_request` only. `push` to the default branch re-ran the
+#     same checks on the commit a pull request had just passed them on.
+#   · It checks consistency and nothing else. Lint, types, tests and the build
+#     are run where the change is made — `fid doctor && fid derive --check` and
+#     the product's own scripts, before pushing — and the deploy's own build
+#     (Workers Builds, when that is how the product ships) compiles it again
+#     for free. This job exists to catch the one thing a local run cannot
+#     prove to anyone else: that what was pushed is internally consistent.
+#
+# Run it by hand from the Actions tab (`workflow_dispatch`) when you want the
+# gate on a branch without a pull request.
+
+on:
+  pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fiducial:
+    name: fiducial checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # The `fid` that gates this product. `fid doctor` warns when this is not
+      # the version you are running locally; `fid upgrade` leaves it alone.
+      FID_VERSION: "0.44.1"
+    steps:
+      - uses: actions/checkout@v4
+
+      # The release's prebuilt binary, verified against its published checksum.
+      # Falls back to compiling only when that release has no binary.
+      - name: Install fid
+        run: |
+          asset="fid-${FID_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          url="https://github.com/AleksaZCodes/fiducial/releases/download/v${FID_VERSION}/${asset}"
+          if curl -fsSL "$url" -o "$asset" && curl -fsSL "$url.sha256" -o "$asset.sha256" \
+            && [ "$(cut -d' ' -f1 "$asset.sha256")" = "$(sha256sum "$asset" | cut -d' ' -f1)" ]; then
+            mkdir -p "$HOME/.local/bin"
+            tar -xzf "$asset" -C "$HOME/.local/bin" fid
+            rm -f "$asset" "$asset.sha256"
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          else
+            echo "::warning::no prebuilt fid ${FID_VERSION} — compiling it, which is slow"
+            cargo install fiducial-cli --version "${FID_VERSION}" --locked
+          fi
+
+      # Config, lock, template integrity, pending migrations.
+      - name: fid doctor
+        run: fid doctor
+
+      # Fails when any derived artifact no longer matches its declaration.
+      - name: fid derive --check
+        run: fid derive --check
+
+      # `fid advise` is deliberately not a step here. It is a model's opinion,
+      # so its answer varies run to run, and a pipeline is where answers must
+      # not. It is also a conversation: the agent that made the change runs it
+      # before committing, fixes what it agrees with, and runs it again. That
+      # loop cannot happen in a job that finishes after the push.
+'''
+
+[templates.".gitignore"]
+source_version = "0.44.1"
+hash = "096b4b97ccce940d4daf0ff0ca5d76e54f472c9aa9f316ff0aa73a0902b92b6e"
+base_content = """
+# Generated by `fid new` (fiducial 0.44.1).
+
+# Rust
+/target/
+Cargo.lock          # remove this line if this is a binary crate
+
+# Node
+node_modules/
+dist/
+.next/
+.svelte-kit/
+.open-next/
+.wrangler/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Editor
+.DS_Store
+.vscode/
+.idea/
+
+# Fiducial: which skills each agent session has loaded (the skill gate's record)
+.fiducial/state/
+
+# Fiducial derived artifacts — never hand-edit, always re-derive
+# (specific paths added by capabilities via `fid add`)
+"""
+
+[templates."AGENTS.md"]
+source_version = "0.44.1"
+hash = "52ce271d2dc0239d15fcd290643459833c1c81547086be653ad8771497fa6e6b"
+base_content = """
+# split-site — Agent Context
+
+This file is read by Claude Code (and any other agent) at session start.
+It records what is true about this product so that agents do not have to
+re-derive it.
+
+## Platform
+
+Built on [Fiducial](https://github.com/AleksaZCodes/fiducial) 0.44.1.
+
+- `fid dash` — one read-only view of this product's state; start here
+- `fid doctor` — check for drift before starting work
+- `fid derive` — run pipelines; `--check` fails CI on stale artifacts
+- `fid graph` — the facts → pipelines → artifacts DAG
+- `fid upgrade` — pull upstream template and package updates
+- `fid advise --base <default branch>` — advisory review, run before calling a
+  change done. Two models read it in structural units: calibrated judgments, and
+  a reasoning model checking it against this file and `MISSION.md`, with a list
+  of documents the change may have left stale. Treat every item as a claim to
+  verify: fix it, or say why it stands, and update the documents the change made
+  untrue (never `docs/specs/`, which is append-only). It never gates and never
+  edits. It needs a key (`fid advise key set`, or `OPENROUTER_API_KEY`), and does
+  nothing if `[advise] enabled = false` in `fiducial.toml`
+
+`fid dash --json` is the machine-readable form of the same facts. Prefer it over
+re-deriving product state by reading files: it already reports what is stale,
+which pipelines exist, what decisions have been recorded, and whether CI guards
+artifact freshness.
+
+## Principles
+
+These are the platform's, not this product's. They are **generated** from the
+platform's `MISSION.md` when this file is scaffolded — there is exactly one place
+they are authored, and this is not it. Do not edit them here; the next
+`fid upgrade` regenerates this section.
+
+They are restated in your repository rather than linked because an agent working
+here should not need the platform checked out to know the rules.
+
+**1 · One declaration, many derivations.**
+A fact used by two domains is declared in one place and generated into both. If you are typing
+the same value into a second file, stop: that value belongs upstream. Hand-writing a derived
+artifact is an error, not a shortcut.
+
+A physical fact is never a bare number. It carries its **unit** and its **tolerance**, because
+the question that actually matters — will it fit, will it last, may I claim it — is answered by
+stacking tolerances across domains, not by comparing nominal values.
+
+**1b · A judgment that cannot be derived is still declared.**
+Decisions, and the reasoning behind them, are written down and versioned like any other input.
+Undocumented judgment is re-litigated, by you in six months and by every agent that follows.
+
+**1c · A user-visible string is a fact.**
+It is declared once, and every locale is a derivation that must exist. A missing
+translation is a **missing artifact, not a fallback** — and like any stale
+artifact, it fails the build rather than reaching a reader.
+
+Localization is not a later pass. A system that can be built monolingual will be
+built monolingual, and the strings missed on the way are invisible: they render
+as plausible text in the wrong language, and only a human reading that language
+ever finds them. So the default is **localized by construction** — monolingual is
+a state a product passes through before its first commit, not a state it ships.
+
+The same reasoning covers every other word a person reads: legal text, email
+copy, error messages. Copy is content, content is declared, and declared things
+are derived into every form they are needed in.
+
+**2 · Push behavior down to the layer with the longest reach.**
+Logic placed in a `no_std` Rust core runs in a browser, on a desktop, at the edge, and on a
+microcontroller. Logic placed in a UI framework survives until you change frameworks. Prefer the
+former; it costs the same to write and lasts an order of magnitude longer.
+
+**3 · No abstraction without an escape hatch.**
+Work at the highest level that suffices, and be able to drop to a lower one without abandoning
+the system. Every generated artifact is human-readable. Every high-level declaration has a
+documented override. An abstraction you cannot escape is a trap, and the first hard problem will
+find its edge.
+
+**4 · Everything explicit, in git, legible to a machine.**
+State that lives only in someone's head, a vendor dashboard, or a chat log cannot be derived
+from, reviewed, reverted, or reasoned about by an agent. Structured files beat prose; prose beats
+memory. This is what makes autonomous agent work safe rather than hopeful.
+
+**5 · Cost is a design variable, declared before the design — not measured after it.**
+A cost ceiling is a **fact**, set first, with the assertion failing until the design meets it.
+This is the inversion that matters: you do not discover what something costs, you are constrained
+by what it must cost. Manu Prakash's frugal science is the proof it works — a 97¢ paper
+microscope, a 20¢ paper centrifuge replacing a $1,000 machine, a $100 electron microscope
+replacing a $60,000 one. None of those is a cheaper version of the expensive thing; each is a
+**fundamentally different design that only a hard ceiling would have forced anyone to find.**
+Constraints are not a tax on invention. They are the mechanism of it.
+
+Every cost is therefore derived and asserted, never estimated: bill of materials, material mass,
+machine time, cloud spend, **and the cost of the agents doing the work.** Prefer free and open
+tooling; prefer the cheapest process that meets the requirement.
+
+**5b · Spend upfront where it compounds down.**
+Effort invested in the system is repaid by every product built on it, so the correct time to pay
+is early. The purpose is not thrift for its own sake — it is to drive the marginal cost of the
+next product toward zero, leaving the budget and the attention for invention rather than
+rebuilding.
+
+**5c · Order work by cost of delay, not by value.**
+An item belongs early when *waiting makes it more expensive* — which is not the
+same as wanting it most. Three kinds, and the order follows from the kind:
+
+- **Debt-accruing** — the cost grows with every cycle you wait, usually because
+  work done meanwhile has to be migrated later. These go first, even when they
+  are not the most wanted.
+- **Multiplying** — they make every later piece of work cheaper. These go second.
+- **Terminal** — they cost the same whenever you do them. These go last, ordered
+  by product value.
+
+Value and urgency are different axes, and ranking by value alone reliably
+schedules the compounding work last, where it costs the most. 5b says spend
+early where it compounds; this says how to find those places.
+
+**6 · Commit to contracts, not to tools.**
+Be opinionated about the interface between domains and permissive about what satisfies it. One
+contract per domain, fixed; the tool behind it, swappable. This is how a system stays sharply
+opinionated — which is where the efficiency comes from — without ever being locked in. A tool that
+cannot meet the contract is one this system declines to adopt; a tool that can is a one-line change.
+
+**7 · The system compounds.**
+A bug fixed once propagates to every product that shares the code. A learning is written where
+it will be read again. A pattern that worked becomes a template. Nothing correct is solved twice
+— and a fix that cannot propagate is only half-finished.
+
+## Product layout
+
+```
+split-site/
+├── fiducial.toml   — product config, capabilities, guard rules
+├── fiducial.lock   — template version tracking (do not edit by hand)
+├── MISSION.md      — what this product is for
+└── AGENTS.md       — this file
+```
+
+## Agents
+
+Two specialised agents are pre-configured in `.claude/agents/`. Both use Opus.
+
+| Slash command | When to use |
+|---|---|
+| `fiducial-design` | Architecture decisions, brainstorming, new capability design |
+| `fiducial-review` | Review the current diff before committing or opening a PR |
+| `/fiducial:platform` | Load full platform context (via Fiducial plugin) |
+
+The default session model (Sonnet) handles implementation. Switch to
+`fiducial-design` or `fiducial-review` when the task is judgment, not code.
+
+The names are namespaced on purpose: a subagent's filename is its identity, so
+an agent called `design` collides with any other `design` agent you have, and
+the loser is silently unavailable.
+
+Review happens when a person asks for it — `fiducial-review`, or `/code-review`
+before opening a PR. A scaffolded product no longer ships a CI job that reviews
+every pull request automatically: it needed `ANTHROPIC_API_KEY` in the
+repository's secrets to do anything, it commented on every PR whether or not
+the diff warranted it, and a review nobody asked for is a review nobody reads.
+
+## Do not script what a tool already does
+
+Editing a file by piping it through a Python or Node heredoc is slower and less
+safe than the harness's own file tools, and the difference is not stylistic:
+
+**A scripted replacement fails silently.** `s.replace(old, new)` against a
+pattern that is not there returns the string unchanged and writes it back, and
+the script reports success. The edit did not happen, and you find out two build
+cycles later — or not at all. `Edit` validates the match, refuses an ambiguous
+one, and errors loudly when the text is not found. That is the whole reason to
+prefer it.
+
+| Doing | Use | Not |
+|---|---|---|
+| changing a file's contents | `Edit` | `python3 - <<'PY'`, `node -e` |
+| writing a new file | `Write` | `cat > f <<'EOF'` for anything structured |
+| reading a file | `Read` | `cat`, `sed -n` |
+| finding text across files | `Grep` | `grep -r` piped through three filters |
+| finding files by name | `Glob` | `find` with `-name` and `-not -path` |
+
+Shell is still right for what shell is for — the build, the tests, `git`, `fid`,
+a one-off `wc -l`. Reach for a scripting language when the task is genuinely a
+program: parsing JSON to answer a question, arithmetic over a data file,
+generating a fixture. Not to perform an edit.
+
+## Current docs before code
+
+Before writing against any library with a versioned API — Next.js, Base UI,
+Tailwind, pnpm, Embassy, Tauri, anything — fetch its current docs with
+context7, and check the version this product pins first. The `fiducial`
+plugin's `context7` skill has the how, and what to do when context7 is down:
+say so, then go to the registry or the installed package's types — never to
+memory.
+
+## Capability instructions
+
+Every installed capability ships instructions for using it, as an **Agent
+Skill** (a folder with a `SKILL.md`) in the shared directory most agents read:
+
+```
+.agents/skills/fiducial-<capability-id>/SKILL.md
+```
+
+The installed capability ids are in `fiducial.toml` under `[capabilities]
+enabled`. Read the file for each one before working on that part of the product.
+An agent with a skills directory of its own (Claude Code reads `.claude/skills/`)
+finds the same file through a link, so the content exists once. `[skills] agents`
+in `fiducial.toml` names the agents to link for.
+
+These files are platform-owned and rewritten by `fid upgrade`. Do not edit them.
+
+## Guard rules
+
+The `PreToolUse` guard (`fid guard-check`) is contributed by the Fiducial Claude Code
+plugin (`.claude/settings.json`). It enforces the rules listed in `fiducial.toml [guard]`.
+Rules fire only when a forbidden command is in **command position** — not when it
+appears inside a quoted string or as an argument.
+
+## When you hit a wall
+
+Fix it where it lives, not where you hit it.
+
+- **A platform defect** — a `fid` bug, a wrong template, a capability that is
+  missing or cannot express what this product needs: open an issue or a pull
+  request on [Fiducial](https://github.com/AleksaZCodes/fiducial) with the fix.
+  If this product cannot wait, carry the fix here as a **recorded** fork —
+  `fid rebaseline` for a platform-owned file, or a patch under `patches/` named
+  after the upstream issue — and delete it when upstream ships. Never an
+  unrecorded hand-edit: it is drift nobody can see.
+- **A tool that cannot do it** — prefer existing open-source software behind a
+  contract (principle 6); build only what nobody has; build around it only when
+  both cost more than the problem.
+- **Change the system, not just the instance.** A change to how something works
+  updates the declaration, the docs and the agent instructions that describe it
+  in the same change. Documentation that lags is a stale artifact.
+- **Teach the next agent only what is fundamental.** Add a line to this file when
+  a lesson would have prevented a *class* of mistakes, not for a one-off.
+  Instructions that grow without bound stop being read.
+
+## What not to do
+
+- Do not hand-edit files listed in `fiducial.lock` (they are template-tracked).
+- Do not commit directly to the default branch (`no-direct-main-push` rule).
+- Do not hand-write derived artifacts — change the upstream declaration and
+  re-run `fid derive`.
+"""
+
+[templates."MISSION.md"]
+source_version = "0.44.1"
+hash = "212f7bf767d5ed44262b4473be9594876edbf37af93d763c968366f038573593"
+base_content = """
+# split-site — Mission
+
+**The claim is in [`thesis.toml`](thesis.toml), not here.** One sentence,
+declared once, structured so that a pitch, a landing page and an editorial
+standard can all derive from it — and so that `fid advise` can ask whether it is
+falsifiable. Run `fid thesis` to see it and what is still unanswered about it.
+
+This file is for what a structured claim cannot hold: the context, the history,
+the constraints you are working under, the things you decided not to do. Write
+as much or as little as you want. Nothing derives from this file, which is
+exactly why the claim does not live in it.
+
+> Replace this paragraph with whatever a new reader needs that the thesis does
+> not already say.
+
+---
+
+_This file was scaffolded by `fid new` (fiducial 0.44.1) and is tracked in
+`fiducial.lock`. It is **product-owned** — edit it freely. `fid upgrade` will
+3-way-merge upstream structural changes while preserving your content._
+"""
+
+[templates."README.md"]
+source_version = "0.44.1"
+hash = "0fe9c8ea8aac59a5fd354df6024c99c6e8bf55cb2ed2dd6f81b333625c3856f5"
+base_content = """
+# split-site
+
+> _One sentence: what this product does and who it is for._
+
+Built on [Fiducial](https://github.com/AleksaZCodes/fiducial) 0.44.1.
+
+## Getting started
+
+```sh
+# See everything at once: roadmap, decisions, CI, pipelines, freshness
+fid dash
+
+# Verify the product is in order
+fid doctor
+
+# Add capabilities (edit to match what you need)
+fid add app next        # Next.js web app
+fid add app tauri       # Tauri desktop/mobile app
+fid add firmware rp2040 # RP2040 firmware
+
+# Run pipelines
+fid derive
+
+# Check for drift (run in CI)
+fid derive --check
+```
+
+## Development
+
+_Add your project-specific setup instructions here._
+"""
+
+[templates."apps/card/.gitignore"]
+source_version = "0.44.1"
+hash = "0b3c103edce0538ca7ef979c7c21bb7ec2cd878d9997bce13277deda3ea83a89"
+base_content = """
+dist/
+.astro/
+.wrangler/
+"""
+
+[templates."apps/card/astro.config.mjs"]
+source_version = "0.44.1"
+hash = "eef0d75ec786a186658e38a37336ac0373b5018e8b33f94496ae515f6cb329c7"
+base_content = """
+import tailwindcss from "@tailwindcss/vite";
+import { defineConfig } from "astro/config";
+
+// A static site: `astro build` writes plain files to `dist/`, and Workers Static
+// Assets serves them (`[deploy] shape = "astro"`). There is no server at
+// runtime, so there is nothing here to configure an adapter for.
+//
+// `trailingSlash: "always"` with `build.format: "directory"` makes every page
+// `<path>/index.html`, which a static file server finds without a rewrite.
+export default defineConfig({
+  output: "static",
+  trailingSlash: "always",
+  build: { format: "directory" },
+  vite: { plugins: [tailwindcss()] },
+});
+"""
+
+[templates."apps/card/package.json"]
+source_version = "0.44.1"
+hash = "3e13c96b6bdec1be5ff6587fc787897540d8ba31d3a985ded747bf7f2ba422ab"
+base_content = """
+{
+  "name": "@split-site/card",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "typecheck": "astro check",
+    "lint": "biome check .",
+    "test": "echo 'no tests yet'"
+  },
+  "dependencies": {
+    "astro": "^7.4.0",
+    "@fiducial/tokens": "*",
+    "country-flag-icons": "^1.6.20",
+    "@fiducial/i18n": "^0.2.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@biomejs/biome": "^1.9.0",
+    "@tailwindcss/vite": "^4.3.0",
+    "tailwindcss": "^4.3.0",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.118.0"
+  }
+}
+"""
+
+[templates."apps/card/src/components/MobileMenu.astro"]
+source_version = "0.44.1"
+hash = "dd8eecafc825884aeac5b28532754d1370ede24db4709340f05a6ec49ad79939"
+base_content = """
+---
+/**
+ * The nav links on a narrow screen, in a sheet that slides in from the right.
+ *
+ * Its twin is `web-svelte/.../MobileMenu.svelte` (and the React sheet in
+ * `web-next`): the same decisions in three frameworks.
+ *
+ * ## Why a dialog and not a disclosure
+ *
+ * A row that pushes the header down is simpler and wrong: focus stays behind it,
+ * Escape does nothing, the page underneath keeps scrolling, and nothing returns
+ * focus to the button when it closes. This is a modal dialog, so all four are
+ * handled by the primitive rather than by four listeners somebody has to
+ * remember. The primitive here is the browser's own `<dialog>` opened with
+ * `showModal()`: it traps focus, makes the page behind it inert, closes on
+ * Escape and returns focus to the button, with no library.
+ *
+ * ## What is the product's, and what is not
+ *
+ * This component owns the sheet: how it opens, how it closes, what a screen
+ * reader hears, and where focus goes. It owns no words and no routes: `links`
+ * and both labels come in, because which pages a product has is the product's
+ * fact and translating them is the catalog's job. Composition stays out here
+ * too. There is no `SiteNav` in the platform on purpose: arranging a wordmark,
+ * links, a language picker and a call to action is exactly the decision each
+ * product makes differently.
+ */
+
+interface Props {
+  links: readonly { href: string; label: string }[];
+  /** Also the dialog's accessible name. */
+  openLabel: string;
+  closeLabel: string;
+}
+
+const { links, openLabel, closeLabel } = Astro.props;
+---
+
+<div class="fid-mobile-only" data-fid-menu>
+  <button class="fid-burger" type="button" aria-label={openLabel} data-fid-open>
+    <!-- Drawn rather than pulled from an icon set: two paths beat a dependency,
+         and square ends match an unrounded design system. -->
+    <svg viewBox="0 0 16 16" aria-hidden="true" class="fid-burger-icon">
+      <path d="M2 4 H14 M2 8 H14 M2 12 H14" stroke="currentColor" stroke-width="1.75"></path>
+    </svg>
+  </button>
+
+  <dialog class="fid-sheet" aria-label={openLabel}>
+    <button class="fid-sheet-close" type="button" aria-label={closeLabel} data-fid-close>
+      <svg viewBox="0 0 16 16" aria-hidden="true" class="fid-burger-icon">
+        <path d="M3 3 L13 13 M13 3 L3 13" stroke="currentColor" stroke-width="1.75"></path>
+      </svg>
+    </button>
+    <ul class="fid-sheet-list">
+      {
+        links.map((l) => (
+          <li>
+            {/* Closing on click matters most for a fragment link like `/#contact`:
+                it navigates without a page load, so nothing else would dismiss
+                the sheet and the reader is left staring at a menu over the
+                section they asked for. */}
+            <a class="fid-sheet-link" href={l.href} data-fid-close>{l.label}</a>
+          </li>
+        ))
+      }
+    </ul>
+  </dialog>
+</div>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>("[data-fid-menu]")) {
+    const dialog = root.querySelector("dialog")!;
+    root.querySelector("[data-fid-open]")!.addEventListener("click", () => dialog.showModal());
+    for (const el of root.querySelectorAll("[data-fid-close]")) el.addEventListener("click", () => dialog.close());
+    // A click on the backdrop (the dialog element itself, outside its content) closes it.
+    dialog.addEventListener("click", (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+  }
+</script>
+
+<style>
+  /* Shown only below the breakpoint where the product's own nav collapses. */
+  .fid-mobile-only {
+    display: contents;
+  }
+  @media (min-width: 48rem) {
+    .fid-mobile-only {
+      display: none;
+    }
+  }
+  .fid-burger,
+  .fid-sheet-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem;
+    border: 1px solid var(--border, currentColor);
+    border-radius: var(--radius-sm, 3px);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .fid-burger-icon {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  .fid-sheet {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(20rem, 85vw);
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 1rem;
+    border: 0;
+    border-inline-start: 1px solid var(--border, currentColor);
+    background: var(--background, #fff);
+    color: var(--foreground, inherit);
+  }
+  .fid-sheet::backdrop {
+    background: rgb(0 0 0 / 0.5);
+  }
+  .fid-sheet-close {
+    margin-inline-start: auto;
+  }
+  .fid-sheet-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .fid-sheet-link {
+    display: block;
+    padding: 0.75rem 0.5rem;
+    border-radius: var(--radius-sm, 3px);
+    color: inherit;
+    text-decoration: none;
+    font-size: 1.125rem;
+  }
+  .fid-sheet-link:hover,
+  .fid-sheet-link:focus-visible {
+    background: var(--accent, rgb(0 0 0 / 0.06));
+  }
+</style>
+"""
+
+[templates."apps/card/src/layouts/Base.astro"]
+source_version = "0.44.1"
+hash = "5a7960c875400bb9fc4aa470076d5a7942c040a3a7c333f4abec66b3389e6aef"
+base_content = """
+---
+import "../styles/app.css";
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description = "" } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    {description && <meta name="description" content={description} />}
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
+"""
+
+[templates."apps/card/src/pages/index.astro"]
+source_version = "0.44.1"
+hash = "e353cbefd84535c547472802ffa220d05f2ceaee67705f7df500cffc1e4ecb1c"
+base_content = """
+---
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="split-site">
+  <main>
+    <h1>split-site</h1>
+    <p>An Astro site. It ships no JavaScript until a page asks for some.</p>
+  </main>
+</Base>
+"""
+
+[templates."apps/card/src/styles/app.css"]
+source_version = "0.44.1"
+hash = "68103d852a778ca55ebe9f224b22111bfd67d1c707ad295546e72a0eccfb1137"
+base_content = """
+@import "tailwindcss";
+
+/* The tokens — colours, the four type roles, the shape scale, the `@theme
+   inline` mapping, and one class per named type step.
+
+   GENERATED by `fid derive` (pipeline: design) from `design-system.md`.
+   Never edit it; edit the declaration.
+
+   The `design` capability installs into `src/app/` on every framework — that
+   directory is the capability's, not Next's. */
+@import "../app/tokens.css";
+
+/* The mechanism — the chamfer system, the annotation marks, the outline and
+   frosted surfaces. Reads the tokens above and declares none of its own. */
+@import "../app/marks.css";
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   This file is YOURS. The values live in `design-system.md` and arrive through
+   `tokens.css` above.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    margin: 0;
+    font-family: var(--type-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--type-display);
+    font-weight: 600;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--type-mono);
+    font-feature-settings: "tnum";
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+"""
+
+[templates."apps/card/tsconfig.json"]
+source_version = "0.44.1"
+hash = "b5b0a5b04a14cddd7713c5e1c82e86c79c17c2f86b170e26e9b170b3d5e01cd9"
+base_content = """
+{
+  "extends": "astro/tsconfigs/strict",
+  "include": [".astro/types.d.ts", "**/*"],
+  "exclude": ["dist"]
+}
+"""
+
+[templates."apps/gift/.gitignore"]
+source_version = "0.44.1"
+hash = "0b3c103edce0538ca7ef979c7c21bb7ec2cd878d9997bce13277deda3ea83a89"
+base_content = """
+dist/
+.astro/
+.wrangler/
+"""
+
+[templates."apps/gift/astro.config.mjs"]
+source_version = "0.44.1"
+hash = "eef0d75ec786a186658e38a37336ac0373b5018e8b33f94496ae515f6cb329c7"
+base_content = """
+import tailwindcss from "@tailwindcss/vite";
+import { defineConfig } from "astro/config";
+
+// A static site: `astro build` writes plain files to `dist/`, and Workers Static
+// Assets serves them (`[deploy] shape = "astro"`). There is no server at
+// runtime, so there is nothing here to configure an adapter for.
+//
+// `trailingSlash: "always"` with `build.format: "directory"` makes every page
+// `<path>/index.html`, which a static file server finds without a rewrite.
+export default defineConfig({
+  output: "static",
+  trailingSlash: "always",
+  build: { format: "directory" },
+  vite: { plugins: [tailwindcss()] },
+});
+"""
+
+[templates."apps/gift/package.json"]
+source_version = "0.44.1"
+hash = "4cd9c097e9109778560b1d13e58dcddc31345a9c1ce178b69787f87ad56dffa9"
+base_content = """
+{
+  "name": "@split-site/gift",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "typecheck": "astro check",
+    "lint": "biome check .",
+    "test": "echo 'no tests yet'"
+  },
+  "dependencies": {
+    "astro": "^7.4.0",
+    "@fiducial/tokens": "*",
+    "country-flag-icons": "^1.6.20",
+    "@fiducial/i18n": "^0.2.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@biomejs/biome": "^1.9.0",
+    "@tailwindcss/vite": "^4.3.0",
+    "tailwindcss": "^4.3.0",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.118.0"
+  }
+}
+"""
+
+[templates."apps/gift/src/components/MobileMenu.astro"]
+source_version = "0.44.1"
+hash = "dd8eecafc825884aeac5b28532754d1370ede24db4709340f05a6ec49ad79939"
+base_content = """
+---
+/**
+ * The nav links on a narrow screen, in a sheet that slides in from the right.
+ *
+ * Its twin is `web-svelte/.../MobileMenu.svelte` (and the React sheet in
+ * `web-next`): the same decisions in three frameworks.
+ *
+ * ## Why a dialog and not a disclosure
+ *
+ * A row that pushes the header down is simpler and wrong: focus stays behind it,
+ * Escape does nothing, the page underneath keeps scrolling, and nothing returns
+ * focus to the button when it closes. This is a modal dialog, so all four are
+ * handled by the primitive rather than by four listeners somebody has to
+ * remember. The primitive here is the browser's own `<dialog>` opened with
+ * `showModal()`: it traps focus, makes the page behind it inert, closes on
+ * Escape and returns focus to the button, with no library.
+ *
+ * ## What is the product's, and what is not
+ *
+ * This component owns the sheet: how it opens, how it closes, what a screen
+ * reader hears, and where focus goes. It owns no words and no routes: `links`
+ * and both labels come in, because which pages a product has is the product's
+ * fact and translating them is the catalog's job. Composition stays out here
+ * too. There is no `SiteNav` in the platform on purpose: arranging a wordmark,
+ * links, a language picker and a call to action is exactly the decision each
+ * product makes differently.
+ */
+
+interface Props {
+  links: readonly { href: string; label: string }[];
+  /** Also the dialog's accessible name. */
+  openLabel: string;
+  closeLabel: string;
+}
+
+const { links, openLabel, closeLabel } = Astro.props;
+---
+
+<div class="fid-mobile-only" data-fid-menu>
+  <button class="fid-burger" type="button" aria-label={openLabel} data-fid-open>
+    <!-- Drawn rather than pulled from an icon set: two paths beat a dependency,
+         and square ends match an unrounded design system. -->
+    <svg viewBox="0 0 16 16" aria-hidden="true" class="fid-burger-icon">
+      <path d="M2 4 H14 M2 8 H14 M2 12 H14" stroke="currentColor" stroke-width="1.75"></path>
+    </svg>
+  </button>
+
+  <dialog class="fid-sheet" aria-label={openLabel}>
+    <button class="fid-sheet-close" type="button" aria-label={closeLabel} data-fid-close>
+      <svg viewBox="0 0 16 16" aria-hidden="true" class="fid-burger-icon">
+        <path d="M3 3 L13 13 M13 3 L3 13" stroke="currentColor" stroke-width="1.75"></path>
+      </svg>
+    </button>
+    <ul class="fid-sheet-list">
+      {
+        links.map((l) => (
+          <li>
+            {/* Closing on click matters most for a fragment link like `/#contact`:
+                it navigates without a page load, so nothing else would dismiss
+                the sheet and the reader is left staring at a menu over the
+                section they asked for. */}
+            <a class="fid-sheet-link" href={l.href} data-fid-close>{l.label}</a>
+          </li>
+        ))
+      }
+    </ul>
+  </dialog>
+</div>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>("[data-fid-menu]")) {
+    const dialog = root.querySelector("dialog")!;
+    root.querySelector("[data-fid-open]")!.addEventListener("click", () => dialog.showModal());
+    for (const el of root.querySelectorAll("[data-fid-close]")) el.addEventListener("click", () => dialog.close());
+    // A click on the backdrop (the dialog element itself, outside its content) closes it.
+    dialog.addEventListener("click", (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+  }
+</script>
+
+<style>
+  /* Shown only below the breakpoint where the product's own nav collapses. */
+  .fid-mobile-only {
+    display: contents;
+  }
+  @media (min-width: 48rem) {
+    .fid-mobile-only {
+      display: none;
+    }
+  }
+  .fid-burger,
+  .fid-sheet-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem;
+    border: 1px solid var(--border, currentColor);
+    border-radius: var(--radius-sm, 3px);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .fid-burger-icon {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  .fid-sheet {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(20rem, 85vw);
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 1rem;
+    border: 0;
+    border-inline-start: 1px solid var(--border, currentColor);
+    background: var(--background, #fff);
+    color: var(--foreground, inherit);
+  }
+  .fid-sheet::backdrop {
+    background: rgb(0 0 0 / 0.5);
+  }
+  .fid-sheet-close {
+    margin-inline-start: auto;
+  }
+  .fid-sheet-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .fid-sheet-link {
+    display: block;
+    padding: 0.75rem 0.5rem;
+    border-radius: var(--radius-sm, 3px);
+    color: inherit;
+    text-decoration: none;
+    font-size: 1.125rem;
+  }
+  .fid-sheet-link:hover,
+  .fid-sheet-link:focus-visible {
+    background: var(--accent, rgb(0 0 0 / 0.06));
+  }
+</style>
+"""
+
+[templates."apps/gift/src/layouts/Base.astro"]
+source_version = "0.44.1"
+hash = "5a7960c875400bb9fc4aa470076d5a7942c040a3a7c333f4abec66b3389e6aef"
+base_content = """
+---
+import "../styles/app.css";
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description = "" } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    {description && <meta name="description" content={description} />}
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
+"""
+
+[templates."apps/gift/src/pages/index.astro"]
+source_version = "0.44.1"
+hash = "e353cbefd84535c547472802ffa220d05f2ceaee67705f7df500cffc1e4ecb1c"
+base_content = """
+---
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="split-site">
+  <main>
+    <h1>split-site</h1>
+    <p>An Astro site. It ships no JavaScript until a page asks for some.</p>
+  </main>
+</Base>
+"""
+
+[templates."apps/gift/src/styles/app.css"]
+source_version = "0.44.1"
+hash = "68103d852a778ca55ebe9f224b22111bfd67d1c707ad295546e72a0eccfb1137"
+base_content = """
+@import "tailwindcss";
+
+/* The tokens — colours, the four type roles, the shape scale, the `@theme
+   inline` mapping, and one class per named type step.
+
+   GENERATED by `fid derive` (pipeline: design) from `design-system.md`.
+   Never edit it; edit the declaration.
+
+   The `design` capability installs into `src/app/` on every framework — that
+   directory is the capability's, not Next's. */
+@import "../app/tokens.css";
+
+/* The mechanism — the chamfer system, the annotation marks, the outline and
+   frosted surfaces. Reads the tokens above and declares none of its own. */
+@import "../app/marks.css";
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   This file is YOURS. The values live in `design-system.md` and arrive through
+   `tokens.css` above.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    margin: 0;
+    font-family: var(--type-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--type-display);
+    font-weight: 600;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--type-mono);
+    font-feature-settings: "tnum";
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+"""
+
+[templates."apps/gift/tsconfig.json"]
+source_version = "0.44.1"
+hash = "b5b0a5b04a14cddd7713c5e1c82e86c79c17c2f86b170e26e9b170b3d5e01cd9"
+base_content = """
+{
+  "extends": "astro/tsconfigs/strict",
+  "include": [".astro/types.d.ts", "**/*"],
+  "exclude": ["dist"]
+}
+"""
+
+[templates."apps/spaces/.gitignore"]
+source_version = "0.44.1"
+hash = "0b3c103edce0538ca7ef979c7c21bb7ec2cd878d9997bce13277deda3ea83a89"
+base_content = """
+dist/
+.astro/
+.wrangler/
+"""
+
+[templates."apps/spaces/astro.config.mjs"]
+source_version = "0.44.1"
+hash = "eef0d75ec786a186658e38a37336ac0373b5018e8b33f94496ae515f6cb329c7"
+base_content = """
+import tailwindcss from "@tailwindcss/vite";
+import { defineConfig } from "astro/config";
+
+// A static site: `astro build` writes plain files to `dist/`, and Workers Static
+// Assets serves them (`[deploy] shape = "astro"`). There is no server at
+// runtime, so there is nothing here to configure an adapter for.
+//
+// `trailingSlash: "always"` with `build.format: "directory"` makes every page
+// `<path>/index.html`, which a static file server finds without a rewrite.
+export default defineConfig({
+  output: "static",
+  trailingSlash: "always",
+  build: { format: "directory" },
+  vite: { plugins: [tailwindcss()] },
+});
+"""
+
+[templates."apps/spaces/package.json"]
+source_version = "0.44.1"
+hash = "359a60337694717cf30bf2b074ab736c8424b26c20e7d5c1a25064d76f88c4c3"
+base_content = """
+{
+  "name": "@split-site/spaces",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "typecheck": "astro check",
+    "lint": "biome check .",
+    "test": "echo 'no tests yet'"
+  },
+  "dependencies": {
+    "astro": "^7.4.0",
+    "@fiducial/tokens": "*",
+    "country-flag-icons": "^1.6.20",
+    "@fiducial/i18n": "^0.2.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@biomejs/biome": "^1.9.0",
+    "@tailwindcss/vite": "^4.3.0",
+    "tailwindcss": "^4.3.0",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.118.0"
+  }
+}
+"""
+
+[templates."apps/spaces/src/components/MobileMenu.astro"]
+source_version = "0.44.1"
+hash = "dd8eecafc825884aeac5b28532754d1370ede24db4709340f05a6ec49ad79939"
+base_content = """
+---
+/**
+ * The nav links on a narrow screen, in a sheet that slides in from the right.
+ *
+ * Its twin is `web-svelte/.../MobileMenu.svelte` (and the React sheet in
+ * `web-next`): the same decisions in three frameworks.
+ *
+ * ## Why a dialog and not a disclosure
+ *
+ * A row that pushes the header down is simpler and wrong: focus stays behind it,
+ * Escape does nothing, the page underneath keeps scrolling, and nothing returns
+ * focus to the button when it closes. This is a modal dialog, so all four are
+ * handled by the primitive rather than by four listeners somebody has to
+ * remember. The primitive here is the browser's own `<dialog>` opened with
+ * `showModal()`: it traps focus, makes the page behind it inert, closes on
+ * Escape and returns focus to the button, with no library.
+ *
+ * ## What is the product's, and what is not
+ *
+ * This component owns the sheet: how it opens, how it closes, what a screen
+ * reader hears, and where focus goes. It owns no words and no routes: `links`
+ * and both labels come in, because which pages a product has is the product's
+ * fact and translating them is the catalog's job. Composition stays out here
+ * too. There is no `SiteNav` in the platform on purpose: arranging a wordmark,
+ * links, a language picker and a call to action is exactly the decision each
+ * product makes differently.
+ */
+
+interface Props {
+  links: readonly { href: string; label: string }[];
+  /** Also the dialog's accessible name. */
+  openLabel: string;
+  closeLabel: string;
+}
+
+const { links, openLabel, closeLabel } = Astro.props;
+---
+
+<div class="fid-mobile-only" data-fid-menu>
+  <button class="fid-burger" type="button" aria-label={openLabel} data-fid-open>
+    <!-- Drawn rather than pulled from an icon set: two paths beat a dependency,
+         and square ends match an unrounded design system. -->
+    <svg viewBox="0 0 16 16" aria-hidden="true" class="fid-burger-icon">
+      <path d="M2 4 H14 M2 8 H14 M2 12 H14" stroke="currentColor" stroke-width="1.75"></path>
+    </svg>
+  </button>
+
+  <dialog class="fid-sheet" aria-label={openLabel}>
+    <button class="fid-sheet-close" type="button" aria-label={closeLabel} data-fid-close>
+      <svg viewBox="0 0 16 16" aria-hidden="true" class="fid-burger-icon">
+        <path d="M3 3 L13 13 M13 3 L3 13" stroke="currentColor" stroke-width="1.75"></path>
+      </svg>
+    </button>
+    <ul class="fid-sheet-list">
+      {
+        links.map((l) => (
+          <li>
+            {/* Closing on click matters most for a fragment link like `/#contact`:
+                it navigates without a page load, so nothing else would dismiss
+                the sheet and the reader is left staring at a menu over the
+                section they asked for. */}
+            <a class="fid-sheet-link" href={l.href} data-fid-close>{l.label}</a>
+          </li>
+        ))
+      }
+    </ul>
+  </dialog>
+</div>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>("[data-fid-menu]")) {
+    const dialog = root.querySelector("dialog")!;
+    root.querySelector("[data-fid-open]")!.addEventListener("click", () => dialog.showModal());
+    for (const el of root.querySelectorAll("[data-fid-close]")) el.addEventListener("click", () => dialog.close());
+    // A click on the backdrop (the dialog element itself, outside its content) closes it.
+    dialog.addEventListener("click", (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+  }
+</script>
+
+<style>
+  /* Shown only below the breakpoint where the product's own nav collapses. */
+  .fid-mobile-only {
+    display: contents;
+  }
+  @media (min-width: 48rem) {
+    .fid-mobile-only {
+      display: none;
+    }
+  }
+  .fid-burger,
+  .fid-sheet-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem;
+    border: 1px solid var(--border, currentColor);
+    border-radius: var(--radius-sm, 3px);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .fid-burger-icon {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  .fid-sheet {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(20rem, 85vw);
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 1rem;
+    border: 0;
+    border-inline-start: 1px solid var(--border, currentColor);
+    background: var(--background, #fff);
+    color: var(--foreground, inherit);
+  }
+  .fid-sheet::backdrop {
+    background: rgb(0 0 0 / 0.5);
+  }
+  .fid-sheet-close {
+    margin-inline-start: auto;
+  }
+  .fid-sheet-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .fid-sheet-link {
+    display: block;
+    padding: 0.75rem 0.5rem;
+    border-radius: var(--radius-sm, 3px);
+    color: inherit;
+    text-decoration: none;
+    font-size: 1.125rem;
+  }
+  .fid-sheet-link:hover,
+  .fid-sheet-link:focus-visible {
+    background: var(--accent, rgb(0 0 0 / 0.06));
+  }
+</style>
+"""
+
+[templates."apps/spaces/src/layouts/Base.astro"]
+source_version = "0.44.1"
+hash = "5a7960c875400bb9fc4aa470076d5a7942c040a3a7c333f4abec66b3389e6aef"
+base_content = """
+---
+import "../styles/app.css";
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description = "" } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    {description && <meta name="description" content={description} />}
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
+"""
+
+[templates."apps/spaces/src/pages/index.astro"]
+source_version = "0.44.1"
+hash = "e353cbefd84535c547472802ffa220d05f2ceaee67705f7df500cffc1e4ecb1c"
+base_content = """
+---
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="split-site">
+  <main>
+    <h1>split-site</h1>
+    <p>An Astro site. It ships no JavaScript until a page asks for some.</p>
+  </main>
+</Base>
+"""
+
+[templates."apps/spaces/src/styles/app.css"]
+source_version = "0.44.1"
+hash = "68103d852a778ca55ebe9f224b22111bfd67d1c707ad295546e72a0eccfb1137"
+base_content = """
+@import "tailwindcss";
+
+/* The tokens — colours, the four type roles, the shape scale, the `@theme
+   inline` mapping, and one class per named type step.
+
+   GENERATED by `fid derive` (pipeline: design) from `design-system.md`.
+   Never edit it; edit the declaration.
+
+   The `design` capability installs into `src/app/` on every framework — that
+   directory is the capability's, not Next's. */
+@import "../app/tokens.css";
+
+/* The mechanism — the chamfer system, the annotation marks, the outline and
+   frosted surfaces. Reads the tokens above and declares none of its own. */
+@import "../app/marks.css";
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   This file is YOURS. The values live in `design-system.md` and arrive through
+   `tokens.css` above.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    margin: 0;
+    font-family: var(--type-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--type-display);
+    font-weight: 600;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--type-mono);
+    font-feature-settings: "tnum";
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+"""
+
+[templates."apps/spaces/tsconfig.json"]
+source_version = "0.44.1"
+hash = "b5b0a5b04a14cddd7713c5e1c82e86c79c17c2f86b170e26e9b170b3d5e01cd9"
+base_content = """
+{
+  "extends": "astro/tsconfigs/strict",
+  "include": [".astro/types.d.ts", "**/*"],
+  "exclude": ["dist"]
+}
+"""
+
+[templates."apps/thanks/.gitignore"]
+source_version = "0.44.1"
+hash = "0b3c103edce0538ca7ef979c7c21bb7ec2cd878d9997bce13277deda3ea83a89"
+base_content = """
+dist/
+.astro/
+.wrangler/
+"""
+
+[templates."apps/thanks/astro.config.mjs"]
+source_version = "0.44.1"
+hash = "eef0d75ec786a186658e38a37336ac0373b5018e8b33f94496ae515f6cb329c7"
+base_content = """
+import tailwindcss from "@tailwindcss/vite";
+import { defineConfig } from "astro/config";
+
+// A static site: `astro build` writes plain files to `dist/`, and Workers Static
+// Assets serves them (`[deploy] shape = "astro"`). There is no server at
+// runtime, so there is nothing here to configure an adapter for.
+//
+// `trailingSlash: "always"` with `build.format: "directory"` makes every page
+// `<path>/index.html`, which a static file server finds without a rewrite.
+export default defineConfig({
+  output: "static",
+  trailingSlash: "always",
+  build: { format: "directory" },
+  vite: { plugins: [tailwindcss()] },
+});
+"""
+
+[templates."apps/thanks/package.json"]
+source_version = "0.44.1"
+hash = "69c0fe968c2445ce9e2d6c219b70fc40f8df7f19c294ca91eed3f1c0a601a6dc"
+base_content = """
+{
+  "name": "@split-site/thanks",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "typecheck": "astro check",
+    "lint": "biome check .",
+    "test": "echo 'no tests yet'"
+  },
+  "dependencies": {
+    "astro": "^7.4.0",
+    "@fiducial/tokens": "*",
+    "country-flag-icons": "^1.6.20",
+    "@fiducial/i18n": "^0.2.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@biomejs/biome": "^1.9.0",
+    "@tailwindcss/vite": "^4.3.0",
+    "tailwindcss": "^4.3.0",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.118.0"
+  }
+}
+"""
+
+[templates."apps/thanks/src/components/MobileMenu.astro"]
+source_version = "0.44.1"
+hash = "dd8eecafc825884aeac5b28532754d1370ede24db4709340f05a6ec49ad79939"
+base_content = """
+---
+/**
+ * The nav links on a narrow screen, in a sheet that slides in from the right.
+ *
+ * Its twin is `web-svelte/.../MobileMenu.svelte` (and the React sheet in
+ * `web-next`): the same decisions in three frameworks.
+ *
+ * ## Why a dialog and not a disclosure
+ *
+ * A row that pushes the header down is simpler and wrong: focus stays behind it,
+ * Escape does nothing, the page underneath keeps scrolling, and nothing returns
+ * focus to the button when it closes. This is a modal dialog, so all four are
+ * handled by the primitive rather than by four listeners somebody has to
+ * remember. The primitive here is the browser's own `<dialog>` opened with
+ * `showModal()`: it traps focus, makes the page behind it inert, closes on
+ * Escape and returns focus to the button, with no library.
+ *
+ * ## What is the product's, and what is not
+ *
+ * This component owns the sheet: how it opens, how it closes, what a screen
+ * reader hears, and where focus goes. It owns no words and no routes: `links`
+ * and both labels come in, because which pages a product has is the product's
+ * fact and translating them is the catalog's job. Composition stays out here
+ * too. There is no `SiteNav` in the platform on purpose: arranging a wordmark,
+ * links, a language picker and a call to action is exactly the decision each
+ * product makes differently.
+ */
+
+interface Props {
+  links: readonly { href: string; label: string }[];
+  /** Also the dialog's accessible name. */
+  openLabel: string;
+  closeLabel: string;
+}
+
+const { links, openLabel, closeLabel } = Astro.props;
+---
+
+<div class="fid-mobile-only" data-fid-menu>
+  <button class="fid-burger" type="button" aria-label={openLabel} data-fid-open>
+    <!-- Drawn rather than pulled from an icon set: two paths beat a dependency,
+         and square ends match an unrounded design system. -->
+    <svg viewBox="0 0 16 16" aria-hidden="true" class="fid-burger-icon">
+      <path d="M2 4 H14 M2 8 H14 M2 12 H14" stroke="currentColor" stroke-width="1.75"></path>
+    </svg>
+  </button>
+
+  <dialog class="fid-sheet" aria-label={openLabel}>
+    <button class="fid-sheet-close" type="button" aria-label={closeLabel} data-fid-close>
+      <svg viewBox="0 0 16 16" aria-hidden="true" class="fid-burger-icon">
+        <path d="M3 3 L13 13 M13 3 L3 13" stroke="currentColor" stroke-width="1.75"></path>
+      </svg>
+    </button>
+    <ul class="fid-sheet-list">
+      {
+        links.map((l) => (
+          <li>
+            {/* Closing on click matters most for a fragment link like `/#contact`:
+                it navigates without a page load, so nothing else would dismiss
+                the sheet and the reader is left staring at a menu over the
+                section they asked for. */}
+            <a class="fid-sheet-link" href={l.href} data-fid-close>{l.label}</a>
+          </li>
+        ))
+      }
+    </ul>
+  </dialog>
+</div>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>("[data-fid-menu]")) {
+    const dialog = root.querySelector("dialog")!;
+    root.querySelector("[data-fid-open]")!.addEventListener("click", () => dialog.showModal());
+    for (const el of root.querySelectorAll("[data-fid-close]")) el.addEventListener("click", () => dialog.close());
+    // A click on the backdrop (the dialog element itself, outside its content) closes it.
+    dialog.addEventListener("click", (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+  }
+</script>
+
+<style>
+  /* Shown only below the breakpoint where the product's own nav collapses. */
+  .fid-mobile-only {
+    display: contents;
+  }
+  @media (min-width: 48rem) {
+    .fid-mobile-only {
+      display: none;
+    }
+  }
+  .fid-burger,
+  .fid-sheet-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem;
+    border: 1px solid var(--border, currentColor);
+    border-radius: var(--radius-sm, 3px);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .fid-burger-icon {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  .fid-sheet {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(20rem, 85vw);
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 1rem;
+    border: 0;
+    border-inline-start: 1px solid var(--border, currentColor);
+    background: var(--background, #fff);
+    color: var(--foreground, inherit);
+  }
+  .fid-sheet::backdrop {
+    background: rgb(0 0 0 / 0.5);
+  }
+  .fid-sheet-close {
+    margin-inline-start: auto;
+  }
+  .fid-sheet-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .fid-sheet-link {
+    display: block;
+    padding: 0.75rem 0.5rem;
+    border-radius: var(--radius-sm, 3px);
+    color: inherit;
+    text-decoration: none;
+    font-size: 1.125rem;
+  }
+  .fid-sheet-link:hover,
+  .fid-sheet-link:focus-visible {
+    background: var(--accent, rgb(0 0 0 / 0.06));
+  }
+</style>
+"""
+
+[templates."apps/thanks/src/layouts/Base.astro"]
+source_version = "0.44.1"
+hash = "5a7960c875400bb9fc4aa470076d5a7942c040a3a7c333f4abec66b3389e6aef"
+base_content = """
+---
+import "../styles/app.css";
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description = "" } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    {description && <meta name="description" content={description} />}
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
+"""
+
+[templates."apps/thanks/src/pages/index.astro"]
+source_version = "0.44.1"
+hash = "e353cbefd84535c547472802ffa220d05f2ceaee67705f7df500cffc1e4ecb1c"
+base_content = """
+---
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="split-site">
+  <main>
+    <h1>split-site</h1>
+    <p>An Astro site. It ships no JavaScript until a page asks for some.</p>
+  </main>
+</Base>
+"""
+
+[templates."apps/thanks/src/styles/app.css"]
+source_version = "0.44.1"
+hash = "68103d852a778ca55ebe9f224b22111bfd67d1c707ad295546e72a0eccfb1137"
+base_content = """
+@import "tailwindcss";
+
+/* The tokens — colours, the four type roles, the shape scale, the `@theme
+   inline` mapping, and one class per named type step.
+
+   GENERATED by `fid derive` (pipeline: design) from `design-system.md`.
+   Never edit it; edit the declaration.
+
+   The `design` capability installs into `src/app/` on every framework — that
+   directory is the capability's, not Next's. */
+@import "../app/tokens.css";
+
+/* The mechanism — the chamfer system, the annotation marks, the outline and
+   frosted surfaces. Reads the tokens above and declares none of its own. */
+@import "../app/marks.css";
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   This file is YOURS. The values live in `design-system.md` and arrive through
+   `tokens.css` above.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    margin: 0;
+    font-family: var(--type-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--type-display);
+    font-weight: 600;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--type-mono);
+    font-feature-settings: "tnum";
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+"""
+
+[templates."apps/thanks/tsconfig.json"]
+source_version = "0.44.1"
+hash = "b5b0a5b04a14cddd7713c5e1c82e86c79c17c2f86b170e26e9b170b3d5e01cd9"
+base_content = """
+{
+  "extends": "astro/tsconfigs/strict",
+  "include": [".astro/types.d.ts", "**/*"],
+  "exclude": ["dist"]
+}
+"""
+
+[templates."apps/web/.gitignore"]
+source_version = "0.44.1"
+hash = "0b3c103edce0538ca7ef979c7c21bb7ec2cd878d9997bce13277deda3ea83a89"
+base_content = """
+dist/
+.astro/
+.wrangler/
+"""
+
+[templates."apps/web/astro.config.mjs"]
+source_version = "0.44.1"
+hash = "eef0d75ec786a186658e38a37336ac0373b5018e8b33f94496ae515f6cb329c7"
+base_content = """
+import tailwindcss from "@tailwindcss/vite";
+import { defineConfig } from "astro/config";
+
+// A static site: `astro build` writes plain files to `dist/`, and Workers Static
+// Assets serves them (`[deploy] shape = "astro"`). There is no server at
+// runtime, so there is nothing here to configure an adapter for.
+//
+// `trailingSlash: "always"` with `build.format: "directory"` makes every page
+// `<path>/index.html`, which a static file server finds without a rewrite.
+export default defineConfig({
+  output: "static",
+  trailingSlash: "always",
+  build: { format: "directory" },
+  vite: { plugins: [tailwindcss()] },
+});
+"""
+
+[templates."apps/web/package.json"]
+source_version = "0.44.1"
+hash = "0864f228f086b4f200b6cbda57db63a07522d9cd714d59f48876021d4d667870"
+base_content = """
+{
+  "name": "@split-site/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "typecheck": "astro check",
+    "lint": "biome check .",
+    "test": "echo 'no tests yet'"
+  },
+  "dependencies": {
+    "astro": "^7.4.0",
+    "@fiducial/tokens": "*",
+    "country-flag-icons": "^1.6.20",
+    "@fiducial/i18n": "^0.2.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@biomejs/biome": "^1.9.0",
+    "@tailwindcss/vite": "^4.3.0",
+    "tailwindcss": "^4.3.0",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.118.0"
+  }
+}
+"""
+
+[templates."apps/web/src/app/marks.css"]
+source_version = "0.44.1"
+hash = "c628ffa3430e2f7c04faa81f599fb4506c57ab45441a0b674e11c61ec9b7e03b"
+base_content = """
+/* ─────────────────────────────────────────────────────────────────────────────
+   The marks layer — shape, annotation, and surfaces.
+
+   Installed by the `design` capability. Import it from your global stylesheet,
+   after Tailwind and after the token block:
+
+     @import "tailwindcss";
+     @import "./tokens.css";   ·  derived by fid derive, pipeline: design
+     @import "./marks.css";    ·  this file — mechanism only
+
+   (Those are written with a middot rather than a CSS comment on purpose: a
+   nested comment closes the outer one, and the `@import` below it goes live.
+   This file importing itself is an infinite resolve, and the error names the
+   stylesheet that imported it rather than this line.)
+
+   Everything here reads tokens and declares none: no colour, no family and no
+   size is written in this file. That is the point — it is the mechanism, and
+   every value lives in `design-system.md`, which `fid derive` turns into
+   `tokens.css`.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+/* Layering: one rule, in one place.
+
+   Sticky chrome (a header, a footer bar) sits at `z-50`. Anything that opens
+   OVER the page — a menu, a popover, the language picker's list — sits at
+   `--z-overlay`, above all of it.
+
+   The number alone is not the rule; where it goes is. A Base UI popup is
+   wrapped in a *positioner*, and it is the positioner that is placed, so it is
+   the positioner that needs the `z-index`. Put it on the popup inside and it
+   does nothing at all: the popup is not positioned, so the positioner stays at
+   `auto` and paints beneath a sticky header however high the number is. That
+   is how a menu opening from a footer once slid under the navbar. */
+:root {
+  --z-overlay: 1000;
+}
+
+@layer components {
+  /* ── Named type steps live in tokens.css ──────────────────────────────────
+     They used to be written here by hand. They are now derived from the
+     `fid:scale` block in `design-system.md` by `fid derive`, because a scale
+     written in two places is a scale that drifts — and this file is the half
+     that cannot be derived, so it should not be carrying values at all.
+
+     Everything below is mechanism: it reads tokens and declares none. */
+
+  /* ── Annotation ────────────────────────────────────────────────────────────
+     The script role, and the only place it is allowed to appear. */
+
+  .doodle-note {
+    display: inline-block;
+    font-family: var(--type-script);
+    font-size: 1.5rem;
+    line-height: 1.2;
+    font-weight: 600;
+    /* The tilt is set inline by the <Note> component so it can vary per mark;
+       a single fixed angle across a page reads as a template, not a hand. */
+    transform-origin: center;
+  }
+
+  /* ── Hand-drawn marks ──────────────────────────────────────────────────────
+     Every path in the set carries pathLength="1", so one rule draws all of
+     them at the same rate regardless of their real geometry. */
+
+  .doodle path {
+    vector-effect: non-scaling-stroke;
+  }
+
+  .doodle-draw path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: doodle-draw 900ms cubic-bezier(0.32, 0.72, 0.3, 1) forwards;
+    animation-delay: var(--doodle-delay, 0ms);
+  }
+
+  @keyframes doodle-draw {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  /* Where the browser supports scroll-driven animation, the mark draws as it
+     enters the viewport rather than on mount — which is what makes it read as
+     a reaction to the content rather than a page-load effect. No JavaScript,
+     no "use client", and a plain time-based draw everywhere else. */
+  @supports (animation-timeline: view()) {
+    .doodle-draw path {
+      animation-timeline: view();
+      animation-range: entry 10% cover 35%;
+      animation-fill-mode: both;
+      /* Scroll-driven animations are progressed by scroll position, so a
+         duration is meaningless here — but the per-path delay is too, which is
+         why the staggered marks collapse to a single synchronised stroke under
+         this branch. That is the correct trade: a stagger tied to scroll
+         position fights the reader's thumb. */
+      animation-delay: 0ms;
+    }
+  }
+
+  /* A mark is emphasis. Emphasis that moves when someone asked for no motion
+     is just motion. Draw it instantly and completely. */
+  @media (prefers-reduced-motion: reduce) {
+    .doodle-draw path {
+      animation: none;
+      stroke-dashoffset: 0;
+    }
+  }
+
+  /* ── Filled marks ──────────────────────────────────────────────────────────
+     The arrow set is drawn as filled outlines rather than stroked paths, so
+     `stroke-dasharray` has nothing to dash and the rules above draw nothing at
+     all. The equivalent is a directional wipe: the mark is clipped to zero
+     along its own axis and opened up.
+
+     `--doodle-wipe` is set per mark by the <Arrow> component from the `from`
+     field in its table, because the direction is a property of how the mark
+     was drawn, not of where it sits on the page. A mark wiped the wrong way
+     reads as footage played backwards. */
+
+  .doodle-fill {
+    --doodle-wipe: inset(0 100% 0 0);
+  }
+
+  .doodle-fill-draw {
+    clip-path: var(--doodle-wipe);
+    animation: doodle-wipe 700ms cubic-bezier(0.32, 0.72, 0.3, 1) forwards;
+    animation-delay: var(--doodle-delay, 0ms);
+  }
+
+  @keyframes doodle-wipe {
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+
+  @supports (animation-timeline: view()) {
+    .doodle-fill-draw {
+      animation-timeline: view();
+      animation-range: entry 10% cover 35%;
+      animation-fill-mode: both;
+      animation-delay: 0ms;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .doodle-fill-draw {
+      animation: none;
+      clip-path: none;
+    }
+  }
+
+  /* ── Chamfer ───────────────────────────────────────────────────────────────
+     A chamfered box with a real border, which clip-path alone cannot do:
+     clipping cuts the stroke off along the diagonal and leaves the corners
+     bare. So the element's own background paints the edge and an inset
+     pseudo-element paints the fill.
+
+     `isolation: isolate` keeps the pseudo-element's z-index:-1 inside this
+     element's stacking context, so it sits above the edge but below the
+     content — including bare text nodes, which a `> *` rule would miss.
+
+     Callers set --edge and --fill; everything else follows.
+
+     ── These are the OPT-IN, not the default ──────────────────────────────────
+
+     A component should say what it is — `.shape-panel`, `.shape-control`,
+     `.shape-chip` — and never how its corner is cut. Those classes are
+     GENERATED into tokens.css from the `strategy` in `design-system.md`, so a
+     product that declares `round` gets a real border and a real radius out of
+     every shipped component, and flipping one word re-renders all of them.
+
+     `.cham-*` here is the other thing: an explicit cut on one element, wanted
+     for its own sake. It works in any product, including one that is otherwise
+     entirely rounded, which is the point — the chamfer is an artistic addition
+     available anywhere, not the house style forced everywhere.
+
+     Reach for `.shape-*` when you mean "this is a card". Reach for `.cham`
+     when you mean "cut this one".
+
+     This comment used to claim these classes were inert under `round`. They
+     were not — nothing connected the strategy to them, and every shipped
+     component hardcoded `.cham`, so a product choosing `round` still got
+     clipped octagons. That is fixed by generating `.shape-*`; the note is kept
+     because a switch that silently does nothing is worth remembering. */
+
+  .cham,
+  .cham-sm,
+  .cham-xs,
+  .cham-b,
+  .cham-t {
+    --edge: var(--border);
+    --fill: var(--card);
+    position: relative;
+    isolation: isolate;
+    background: var(--edge);
+  }
+
+  /* ── Why the inner chamfer is smaller than the outer one ──────────────────
+     The fill is inset by the border width on each side, and it used to be
+     clipped with the *same* `--c`. That draws a diagonal 41% too thick, and it
+     is visible: every cut corner looked heavier than the straight edges beside
+     it, on every card and every button.
+
+     The geometry. The outer cut is the line `x + y = c`, whose distance from
+     the corner is `c/√2`. Insetting the box by `w` shifts that line to
+     `x + y = c' + 2w`. The gap between the two — the border as you see it on
+     the diagonal — is `(c' + 2w − c)/√2`. Setting that equal to `w`, which is
+     what the straight edges get:
+
+         c' = c − (2 − √2)·w   ≈   c − 0.5858·w
+
+     Insetting alone moves a 45° line by `w√2`, which is where the 1.41 came
+     from. The inner chamfer has to shrink to take it back. */
+  .cham::before,
+  .cham-sm::before,
+  .cham-xs::before,
+  .cham-b::before,
+  .cham-t::before {
+    content: "";
+    position: absolute;
+    /* Weighted bottom and right — this is the default, not a modifier.
+       A clip-path element cannot cast an outer box-shadow, so the edge is the
+       only surface elevation can live on. Pushing the fill further off the
+       bottom-right thickens exactly those edges, and the two corners between
+       grade from light to heavy, which is what a bevel under one light source
+       does.
+
+       It was briefly an opt-in called `.cham-lift`, which meant every surface
+       in the product kept the flat border and nobody saw it. A depth cue that
+       has to be remembered at each call site is a depth cue the product does
+       not have. */
+    inset: var(--border-w) var(--border-w-heavy) var(--border-w-heavy) var(--border-w);
+    z-index: -1;
+    background: var(--fill);
+    --c: calc(var(--c-outer) - 0.5857864 * var(--border-w));
+  }
+
+  /* `--border-w-heavy` is NOT declared here. It is emitted into `tokens.css`
+     from `edge_weight` in `design-system.md`, because how loud the weighted
+     edge is turned out to be exactly the kind of taste value a product picks —
+     and it was briefly written as a literal `* 3` in this file and again in
+     `design.rs`, which is two copies of a number the declaration owns.
+
+     Set `edge_weight = 1.0` to flatten every surface without removing the
+     mechanism. */
+
+  /* Flat, for the surface that genuinely is not raised: something inset into
+     the page, or a control inside another chamfered box where a second bevel
+     would read as two light sources. */
+  .cham-flat::before {
+    inset: var(--border-w);
+  }
+
+  /* All four corners cut. `--c-outer` is the only thing that differs between
+     the three sizes, so the polygon is written once and inherited. */
+  .cham,
+  .cham::before,
+  .cham-sm,
+  .cham-sm::before,
+  .cham-xs,
+  .cham-xs::before {
+    clip-path: polygon(
+      var(--c) 0,
+      calc(100% - var(--c)) 0,
+      100% var(--c),
+      100% calc(100% - var(--c)),
+      calc(100% - var(--c)) 100%,
+      var(--c) 100%,
+      0 calc(100% - var(--c)),
+      0 var(--c)
+    );
+  }
+
+  /* The outer element takes the declared corner; the fill takes the corrected
+     one through the rule above. */
+  .cham,
+  .cham-sm,
+  .cham-xs,
+  .cham-b,
+  .cham-t {
+    --c: var(--c-outer);
+  }
+
+  /* A chamfer must stay under half the element's height, or the two cuts on
+     one edge meet and the box degenerates into a lozenge. That constraint is
+     why there are three sizes and not one scalar:
+       .cham     panels and cards       — taller than ~5rem
+       .cham-sm  buttons, nav controls  — ~2.25rem and up
+       .cham-xs  chips and pills        — ~1.75rem and up */
+  .cham {
+    --c-outer: var(--corner-panel);
+  }
+  .cham-sm {
+    --c-outer: var(--corner-control);
+  }
+  .cham-xs {
+    --c-outer: var(--corner-chip);
+  }
+
+  /* Bottom corners only — the shape of a bar hanging from the top of the
+     viewport, rather than a panel floating near it. */
+  .cham-b {
+    --c-outer: var(--corner-band, var(--corner-panel));
+  }
+
+  /* Top corners only — the shape of a band rising from the bottom of the page,
+     which is the footer. The mirror of `.cham-b`: together they make the page's
+     two fixed bands cut toward the content and flush toward the viewport edge,
+     so neither shows a corner floating in the middle of nothing. */
+  .cham-t {
+    --c-outer: var(--corner-band, var(--corner-panel));
+  }
+
+  .cham-t,
+  .cham-t::before {
+    clip-path: polygon(
+      var(--c) 0,
+      calc(100% - var(--c)) 0,
+      100% var(--c),
+      100% 100%,
+      0 100%,
+      0 var(--c)
+    );
+  }
+
+  /* No bottom inset: the footer's bottom edge is the bottom of the document,
+     and an edge drawn there is a line under the last thing on the page. */
+  .cham-t::before {
+    inset: var(--border-w) var(--border-w-heavy) 0 var(--border-w);
+  }
+
+  .cham-b,
+  .cham-b::before {
+    clip-path: polygon(
+      0 0,
+      100% 0,
+      100% calc(100% - var(--c)),
+      calc(100% - var(--c)) 100%,
+      var(--c) 100%,
+      0 calc(100% - var(--c))
+    );
+  }
+
+  .cham-b::before {
+    inset: 0 var(--border-w) var(--border-w) var(--border-w);
+  }
+
+  /* An outline control.
+     `--fill: transparent` looks like the obvious way to get one and is a trap:
+     the element's own background is what paints the chamfered edge, so a
+     transparent fill reveals `--edge` across the whole box and the button comes
+     out as a solid border-coloured slab. The fill must be opaque, and on a
+     page-coloured surface that means --background.
+
+     On a tinted band, set --fill to that band's colour at the call site. */
+  .cham-outline {
+    --edge: var(--border);
+    --fill: var(--background);
+  }
+
+  .cham-outline:hover {
+    --fill: var(--muted);
+  }
+
+  /* ── Frosted surface ───────────────────────────────────────────────────────
+     Blurred AND substantial, which is a pair of requirements that fight unless
+     the whole surface is translucent.
+
+     This did not work before, and it failed in a way that looked like success.
+     The blur was on the fill pseudo-element, on the reasoning that the fill is
+     what carries the translucent surface. But a chamfered box paints its EDGE
+     with the element's own background, so the pseudo-element's backdrop was
+     that opaque edge colour, not the page. `backdrop-filter` was blurring a
+     flat fill. The bar rendered as an opaque slab and every declaration in the
+     block was, individually, correct.
+
+     So the blur moves to the element itself, and the edge becomes translucent
+     along with the fill. Now the backdrop is the page, both bands let it
+     through, and the blur has something to do.
+
+     Opacity is deliberately high — the point is a surface you cannot read
+     through, not a window. Text scrolling under the bar must not compete with
+     the navigation on top of it. */
+
+  .frosted {
+    --fill: var(--surface-veil, var(--card));
+    /* Translucent too. An opaque edge is a band with nothing behind it. */
+    --edge: color-mix(in oklch, var(--border) 78%, transparent);
+  }
+
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .frosted {
+      -webkit-backdrop-filter: blur(14px) saturate(180%);
+      backdrop-filter: blur(14px) saturate(180%);
+    }
+  }
+
+  /* Where backdrop-filter is unsupported the surface goes fully opaque.
+     Legibility is not a progressive enhancement: without the blur, a 75%
+     surface over running text is just text with text behind it. */
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .frosted {
+      --fill: var(--background);
+      --edge: var(--border);
+    }
+  }
+
+  /* ── Grain ─────────────────────────────────────────────────────────────────
+     One fixed layer over the whole viewport, not a texture on each surface.
+
+     That is a performance decision before it is a design one. A noise image
+     attached to a scrolling container repaints every frame of every scroll;
+     one `position: fixed` layer is composited once and then left alone. The
+     skills that ask for texture and the ones that ask for 60fps agree on this
+     exact point, and it is the only arrangement that satisfies both.
+
+     The noise is generated by an SVG filter rather than shipped as a PNG, so
+     it costs no request, no cache entry and no decode, and it is resolution
+     independent — it does not go soft on a 3x display the way a tiled bitmap
+     does.
+
+     `mix-blend-mode` rather than plain alpha: multiply on a light page darkens
+     the speckle into the paper, which is what grain does. Plain alpha would lay
+     grey dots ON the page instead, which is what dust does. */
+  .grain {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    pointer-events: none;
+    opacity: var(--grain-opacity);
+    mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  }
+
+  :root.dark .grain {
+    /* Multiply on a dark ground does nothing — there is no light to remove.
+       Screen adds the speckle instead, which is the same physical effect seen
+       from the other side. */
+    mix-blend-mode: screen;
+  }
+
+  /* Grain is texture, and texture is not information. Anyone who has asked for
+     less motion has usually also asked for less noise; more to the point, a
+     static dither over the whole viewport is a known migraine trigger. */
+  @media (prefers-reduced-motion: reduce) {
+    .grain {
+      display: none;
+    }
+  }
+}
+"""
+
+[templates."apps/web/src/components/MobileMenu.astro"]
+source_version = "0.44.1"
+hash = "dd8eecafc825884aeac5b28532754d1370ede24db4709340f05a6ec49ad79939"
+base_content = """
+---
+/**
+ * The nav links on a narrow screen, in a sheet that slides in from the right.
+ *
+ * Its twin is `web-svelte/.../MobileMenu.svelte` (and the React sheet in
+ * `web-next`): the same decisions in three frameworks.
+ *
+ * ## Why a dialog and not a disclosure
+ *
+ * A row that pushes the header down is simpler and wrong: focus stays behind it,
+ * Escape does nothing, the page underneath keeps scrolling, and nothing returns
+ * focus to the button when it closes. This is a modal dialog, so all four are
+ * handled by the primitive rather than by four listeners somebody has to
+ * remember. The primitive here is the browser's own `<dialog>` opened with
+ * `showModal()`: it traps focus, makes the page behind it inert, closes on
+ * Escape and returns focus to the button, with no library.
+ *
+ * ## What is the product's, and what is not
+ *
+ * This component owns the sheet: how it opens, how it closes, what a screen
+ * reader hears, and where focus goes. It owns no words and no routes: `links`
+ * and both labels come in, because which pages a product has is the product's
+ * fact and translating them is the catalog's job. Composition stays out here
+ * too. There is no `SiteNav` in the platform on purpose: arranging a wordmark,
+ * links, a language picker and a call to action is exactly the decision each
+ * product makes differently.
+ */
+
+interface Props {
+  links: readonly { href: string; label: string }[];
+  /** Also the dialog's accessible name. */
+  openLabel: string;
+  closeLabel: string;
+}
+
+const { links, openLabel, closeLabel } = Astro.props;
+---
+
+<div class="fid-mobile-only" data-fid-menu>
+  <button class="fid-burger" type="button" aria-label={openLabel} data-fid-open>
+    <!-- Drawn rather than pulled from an icon set: two paths beat a dependency,
+         and square ends match an unrounded design system. -->
+    <svg viewBox="0 0 16 16" aria-hidden="true" class="fid-burger-icon">
+      <path d="M2 4 H14 M2 8 H14 M2 12 H14" stroke="currentColor" stroke-width="1.75"></path>
+    </svg>
+  </button>
+
+  <dialog class="fid-sheet" aria-label={openLabel}>
+    <button class="fid-sheet-close" type="button" aria-label={closeLabel} data-fid-close>
+      <svg viewBox="0 0 16 16" aria-hidden="true" class="fid-burger-icon">
+        <path d="M3 3 L13 13 M13 3 L3 13" stroke="currentColor" stroke-width="1.75"></path>
+      </svg>
+    </button>
+    <ul class="fid-sheet-list">
+      {
+        links.map((l) => (
+          <li>
+            {/* Closing on click matters most for a fragment link like `/#contact`:
+                it navigates without a page load, so nothing else would dismiss
+                the sheet and the reader is left staring at a menu over the
+                section they asked for. */}
+            <a class="fid-sheet-link" href={l.href} data-fid-close>{l.label}</a>
+          </li>
+        ))
+      }
+    </ul>
+  </dialog>
+</div>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>("[data-fid-menu]")) {
+    const dialog = root.querySelector("dialog")!;
+    root.querySelector("[data-fid-open]")!.addEventListener("click", () => dialog.showModal());
+    for (const el of root.querySelectorAll("[data-fid-close]")) el.addEventListener("click", () => dialog.close());
+    // A click on the backdrop (the dialog element itself, outside its content) closes it.
+    dialog.addEventListener("click", (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+  }
+</script>
+
+<style>
+  /* Shown only below the breakpoint where the product's own nav collapses. */
+  .fid-mobile-only {
+    display: contents;
+  }
+  @media (min-width: 48rem) {
+    .fid-mobile-only {
+      display: none;
+    }
+  }
+  .fid-burger,
+  .fid-sheet-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem;
+    border: 1px solid var(--border, currentColor);
+    border-radius: var(--radius-sm, 3px);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .fid-burger-icon {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  .fid-sheet {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(20rem, 85vw);
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 1rem;
+    border: 0;
+    border-inline-start: 1px solid var(--border, currentColor);
+    background: var(--background, #fff);
+    color: var(--foreground, inherit);
+  }
+  .fid-sheet::backdrop {
+    background: rgb(0 0 0 / 0.5);
+  }
+  .fid-sheet-close {
+    margin-inline-start: auto;
+  }
+  .fid-sheet-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .fid-sheet-link {
+    display: block;
+    padding: 0.75rem 0.5rem;
+    border-radius: var(--radius-sm, 3px);
+    color: inherit;
+    text-decoration: none;
+    font-size: 1.125rem;
+  }
+  .fid-sheet-link:hover,
+  .fid-sheet-link:focus-visible {
+    background: var(--accent, rgb(0 0 0 / 0.06));
+  }
+</style>
+"""
+
+[templates."apps/web/src/layouts/Base.astro"]
+source_version = "0.44.1"
+hash = "5a7960c875400bb9fc4aa470076d5a7942c040a3a7c333f4abec66b3389e6aef"
+base_content = """
+---
+import "../styles/app.css";
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description = "" } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    {description && <meta name="description" content={description} />}
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
+"""
+
+[templates."apps/web/src/pages/index.astro"]
+source_version = "0.44.1"
+hash = "e353cbefd84535c547472802ffa220d05f2ceaee67705f7df500cffc1e4ecb1c"
+base_content = """
+---
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="split-site">
+  <main>
+    <h1>split-site</h1>
+    <p>An Astro site. It ships no JavaScript until a page asks for some.</p>
+  </main>
+</Base>
+"""
+
+[templates."apps/web/src/styles/app.css"]
+source_version = "0.44.1"
+hash = "68103d852a778ca55ebe9f224b22111bfd67d1c707ad295546e72a0eccfb1137"
+base_content = """
+@import "tailwindcss";
+
+/* The tokens — colours, the four type roles, the shape scale, the `@theme
+   inline` mapping, and one class per named type step.
+
+   GENERATED by `fid derive` (pipeline: design) from `design-system.md`.
+   Never edit it; edit the declaration.
+
+   The `design` capability installs into `src/app/` on every framework — that
+   directory is the capability's, not Next's. */
+@import "../app/tokens.css";
+
+/* The mechanism — the chamfer system, the annotation marks, the outline and
+   frosted surfaces. Reads the tokens above and declares none of its own. */
+@import "../app/marks.css";
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   This file is YOURS. The values live in `design-system.md` and arrive through
+   `tokens.css` above.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    margin: 0;
+    font-family: var(--type-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--type-display);
+    font-weight: 600;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--type-mono);
+    font-feature-settings: "tnum";
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+"""
+
+[templates."apps/web/tsconfig.json"]
+source_version = "0.44.1"
+hash = "b5b0a5b04a14cddd7713c5e1c82e86c79c17c2f86b170e26e9b170b3d5e01cd9"
+base_content = """
+{
+  "extends": "astro/tsconfigs/strict",
+  "include": [".astro/types.d.ts", "**/*"],
+  "exclude": ["dist"]
+}
+"""
+
+[templates."biome.json"]
+source_version = "0.44.1"
+hash = "9a36ef41522d019422038fd18be2abf55746b27258819731d3b2130e7f9c07d6"
+base_content = """
+{
+  "$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
+  "organizeImports": {
+    "enabled": true
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": true
+    }
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "files": {
+    "ignore": [
+      "**/.astro/**",
+      "**/dist/**",
+      "**/.wrangler/**",
+      "**/node_modules/**",
+      "**/generated/**",
+      "**/app/tokens.css",
+      "**/wrangler.jsonc",
+      "**/public/**",
+      "scripts/**",
+      "tools/**",
+      "apps/cms/**",
+      "**/*.generated.ts",
+      "registry.json",
+      "design/**",
+      ".fiducial/**",
+      ".agents/**",
+      ".claude/**"
+    ]
+  },
+  "overrides": [
+    {
+      "include": ["*.svelte"],
+      "linter": {
+        "rules": {
+          "style": {
+            "useConst": "off",
+            "useImportType": "off"
+          },
+          "correctness": {
+            "noUnusedVariables": "off",
+            "noUnusedImports": "off"
+          }
+        }
+      }
+    }
+  ]
+}
+"""
+
+[templates."design-system.md"]
+source_version = "0.44.1"
+hash = "e1d3f88095e24fc5ea23456d0cfe5c8a98ab6256b6762cfb5fefa6dbcaa83a8e"
+base_content = """
+# split-site — Design System
+
+**This file is the input, not the record.** It is written before the UI and it
+is authoritative over it. When `globals.css` and this file disagree, this file
+is right and the stylesheet is a bug — and since `fid derive` generates the
+token stylesheet from the blocks below, they mostly cannot.
+
+---
+
+## 0 · How to write this file
+
+Read this section once, do what it says, then delete it.
+
+**Spend twenty minutes on prose before you generate a single screen.** Not
+because the prose is the deliverable, but because of the one rule the rest of
+this document exists to serve:
+
+> **Silence is a decision to use the default.**
+> Every constraint you do not write, something else writes for you — and what
+> it writes is Inter, an indigo primary, `rounded-xl`, a gradient hero, an
+> icon-and-label sidebar, and 64px of padding. Those are not bad decisions.
+> They are *absent* ones, and they are absent in the same direction every time.
+
+The method, in order:
+
+1. **Name the anti-references first.** What this product must not be mistaken
+   for is easier to answer than what it is, and it constrains more. "Not
+   startup-modern, not a dashboard, not an NGO brochure" rules out more bad
+   screens than any adjective rules in.
+2. **Then the adjectives** — three to six, of the kind you could disagree with.
+   "Clean" and "modern" are not decisions. "Slightly formal" is.
+3. **Then type, because it is the loudest.** Name exact families, never
+   categories: a category resolves to the default. Pick a display face and a
+   body face that are *different voices*, not different sizes.
+4. **Then colour, as hex plus a role.** Then measure the pairs — the pipeline
+   will make you.
+5. **Then shape**, as a strategy, not a number.
+6. **Then the negative constraints.** This is the half a default cannot fill in
+   and the half most people skip. Be specific and be unreasonable.
+7. **Test on one component before a page.** Ask for a single component in all
+   its states and check it against this file: exact value, exact corner, exact
+   step, no invented gradient, no invented shadow. Errors hide in composition;
+   a system only ever applied to a whole page has not been tested.
+
+**Everything below ships filled in with real defaults, not TODOs** — a system
+from the first commit beats a checklist nobody completes. But a default you
+kept on purpose is a decision and a default you never read is the problem this
+file exists to prevent. Go through it once.
+
+### How this file is read
+
+Prose is for people. The fenced ` ```toml fid:<section> ` blocks are what
+`fid derive` parses. Untagged fences — like an example in the prose — are
+ignored, so you can write code in here safely.
+
+```
+design-system.md              ← you edit this
+  ↓  fid derive                (pipeline: design — executor fid-design)
+apps/web/src/app/tokens.css   ← generated: never hand-edit
+  ↓  imported by globals.css, which is yours
+components                    ← read tokens and named steps, never literals
+```
+
+---
+
+## 1 · Personality
+
+> Three to six adjectives. They are the tiebreaker for every decision this
+> document does not cover, so make them the kind you could disagree with.
+
+`editorial` · `warm` · `considered` · `slightly formal`
+
+**Anti-references** — what this product is explicitly not:
+
+not corporate SaaS · not Stripe-lookalike · not startup-modern · not
+glassmorphism · not a dashboard
+
+**References** — what it is closer to:
+
+_(Name two or three real sites or objects — "Stripe Press", "A24", "a field
+manual", "a Swiss rail timetable". Specific enough to argue with.)_
+
+---
+
+## 2 · Type
+
+Four roles, not two. The pair that shadcn ships — sans plus mono — cannot
+express the thing that most separates a designed page from a generated one:
+**the display face is not the body face at a larger size.** If your headline
+and your paragraph are the same family, you have a document, not a design.
+
+The script role is the other half. It gives the page a voice beside itself —
+the hand in the margin. It belongs in `<Note>` and nowhere else: not a heading,
+not a button, not a paragraph.
+
+`display` is the slot you are expected to replace once you have a brand. The
+other three are the floor.
+
+> **Check `latin-ext` before you swap a family.** A face that cannot set `ž` is
+> not a candidate for a product that ships in more than one language.
+
+```toml fid:type
+display = { family = "Chakra Petch",   weights = [500, 600, 700], fallback = ["ui-sans-serif", "system-ui", "sans-serif"] }
+body    = { family = "Source Serif 4", weights = [400, 600],      fallback = ["ui-serif", "Georgia", "serif"] }
+script  = { family = "Caveat",         weights = [500, 600],      fallback = ["ui-serif", "cursive"] }
+mono    = { family = "JetBrains Mono", weights = [400, 500],      fallback = ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"] }
+```
+
+Loading the family yourself (next/font, `@font-face`)? Add `var = "--font-x"`
+to a role and it goes first in the stack, ahead of the family name — so the
+self-hosted file is used when it has loaded and the same family still resolves
+by name if it has not.
+
+### The scale
+
+Ten steps, one class each, and **nothing outside them**. An inline
+`text-[2.375rem] leading-[1.06]` is a scale step that exists on one page and
+nowhere else, and the next page invents a different one. Need an eleventh? Add
+it here.
+
+```toml fid:scale
+display = { role = "display", size = "3.75rem",   leading = "1.04", weight = "600", tracking = "-0.025em", wrap = "balance" }
+h1      = { role = "display", size = "2.75rem",   leading = "1.1",  weight = "600", tracking = "-0.02em",  wrap = "balance" }
+h2      = { role = "display", size = "2rem",      leading = "1.18", weight = "600", tracking = "-0.015em", wrap = "balance" }
+h3      = { role = "display", size = "1.25rem",   leading = "1.3",  weight = "600", tracking = "-0.01em" }
+subhead = { role = "body",    size = "1.3125rem", leading = "1.55", weight = "400", wrap = "pretty" }
+body    = { role = "body",    size = "1.0625rem", leading = "1.65", weight = "400", wrap = "pretty" }
+small   = { role = "body",    size = "0.9375rem", leading = "1.6",  weight = "400", wrap = "pretty" }
+eyebrow = { role = "display", size = "0.75rem",   leading = "1",    weight = "600", tracking = "0.18em", uppercase = true }
+note    = { role = "script",  size = "1.25rem",   leading = "1.25", weight = "500" }
+mono    = { role = "mono",    size = "0.8125rem", leading = "1.5",  weight = "400" }
+
+# Display type is the one part of a scale that cannot be responsive by
+# accident: 3.75rem on a 375px screen is six lines, and in a language with
+# longer words it is eight.
+clamp = { below = "40rem", display = "2.5rem", h1 = "2rem", h2 = "1.625rem" }
+```
+
+Rules that go with it:
+
+- **No weight above 600** except in the hero. 700 exists for one element.
+- One `display` step per page, at most.
+- Body measure caps at **68 characters**. Wider is not a longer line, it is a
+  line nobody finishes.
+- **`body` is 17px, not 16px.** 16px is the browser default, which is why it is
+  the size every generated page comes out at, and it is a size chosen in 1996
+  for a 96dpi CRT. Running prose on a modern display wants 17 to 19, and a
+  serif at a text optical size wants the upper half of that. Set the measure
+  and the leading with it: a bigger size at the same line length is worse, not
+  better.
+
+---
+
+## 3 · Colour
+
+Hex — or OKLCH, which `fid derive` annotates with the hex — plus **what the
+colour is for**. Not a description of the hue. "A warm red" is not a value and
+"brand orange" is not a role.
+
+```toml fid:color
+[light]
+background           = "oklch(1 0 0)"           # page ground
+foreground           = "oklch(0.205 0 0)"       # body text
+card                 = "oklch(1 0 0)"
+card-foreground      = "oklch(0.205 0 0)"
+popover              = "oklch(1 0 0)"
+popover-foreground   = "oklch(0.205 0 0)"
+primary              = "oklch(0.32 0 0)"        # primary actions, links
+primary-foreground   = "oklch(0.985 0 0)"
+secondary            = "oklch(0.97 0 0)"
+secondary-foreground = "oklch(0.205 0 0)"
+muted                = "oklch(0.97 0 0)"        # section bands, inset surfaces
+muted-foreground     = "oklch(0.47 0 0)"        # secondary text, captions
+accent               = "oklch(0.97 0 0)"
+accent-foreground    = "oklch(0.205 0 0)"
+destructive          = "oklch(0.577 0.245 27.325)"  # errors only
+border               = "oklch(0.922 0 0)"
+input                = "oklch(0.922 0 0)"
+ring                 = "oklch(0.6 0 0)"
+doodle-ink           = "oklch(0.55 0 0)"        # annotation marks
+doodle-accent        = "oklch(0.32 0 0)"        # the one loud mark per viewport
+
+# Data-visualisation series, in the order a chart spends them. Declared here
+# because a deck that needs a sixth line is otherwise where a sixth colour gets
+# invented. Replace these first when you replace the palette: a neutral ramp is
+# a placeholder, and five greys is not a categorical scale.
+chart-1              = "oklch(0.87 0 0)"
+chart-2              = "oklch(0.556 0 0)"
+chart-3              = "oklch(0.439 0 0)"
+chart-4              = "oklch(0.371 0 0)"
+chart-5              = "oklch(0.269 0 0)"
+
+[dark]
+background           = "oklch(0.16 0 0)"
+foreground           = "oklch(0.97 0 0)"
+card                 = "oklch(0.21 0 0)"
+card-foreground      = "oklch(0.97 0 0)"
+popover              = "oklch(0.21 0 0)"
+popover-foreground   = "oklch(0.97 0 0)"
+primary              = "oklch(0.87 0 0)"
+primary-foreground   = "oklch(0.21 0 0)"
+secondary            = "oklch(0.27 0 0)"
+secondary-foreground = "oklch(0.97 0 0)"
+muted                = "oklch(0.27 0 0)"
+muted-foreground     = "oklch(0.72 0 0)"
+accent               = "oklch(0.27 0 0)"
+accent-foreground    = "oklch(0.97 0 0)"
+destructive          = "oklch(0.704 0.191 22.216)"
+border               = "oklch(1 0 0 / 12%)"
+input                = "oklch(1 0 0 / 16%)"
+ring                 = "oklch(0.56 0 0)"
+doodle-ink           = "oklch(0.62 0 0)"
+doodle-accent        = "oklch(0.87 0 0)"
+chart-1              = "oklch(0.87 0 0)"
+chart-2              = "oklch(0.72 0 0)"
+chart-3              = "oklch(0.6 0 0)"
+chart-4              = "oklch(0.47 0 0)"
+chart-5              = "oklch(0.36 0 0)"
+```
+
+### Measured pairs
+
+These are not documentation. `fid derive` computes every one of them from the
+values above and **fails if any falls under its minimum** — which is what turns
+"do not eyeball it" from advice into a rule. If a pair fails, change the
+colour, not the minimum — derive refuses a `min` under the WCAG AA floor
+for the pair's `kind`: 4.5 for `text` (the default), 3.0 for `large-text`
+and `non-text`.
+
+A pair with no `theme` is measured in both. A slot a theme does not override
+falls back to light's.
+
+```toml fid:contrast
+pairs = [
+  { fg = "foreground",         bg = "background", min = 4.5, note = "body text — the one that must never fail" },
+  { fg = "muted-foreground",   bg = "background", min = 4.5, note = "secondary text; the pair that fails most often" },
+  { fg = "muted-foreground",   bg = "muted",      min = 4.5, note = "the same text on a section band" },
+  { fg = "primary",            bg = "background", min = 4.5, note = "primary used as a link colour" },
+  { fg = "primary-foreground", bg = "primary",    min = 4.5, note = "label on a primary button" },
+  { fg = "doodle-ink",         bg = "background", min = 3.0, kind = "non-text", note = "annotation is non-text; 3.0 is the graphics floor" },
+]
+```
+
+### Prohibitions
+
+_(State them. "No blues or purples anywhere" does real work; "warm palette"
+does not.)_
+
+- `--destructive` is for errors. Not for urgency, not for emphasis.
+- No colour is introduced at a call site. If it is not in the block above, it
+  does not exist.
+
+---
+
+## 4 · Shape and space
+
+Corners are a **strategy**, not a number. The shadcn slot set has one shape
+decision in it — `--radius` — which is why every product built on it has the
+same silhouette. One variable can say *how much*; it can never say *what kind*.
+
+Three sizes rather than one scalar, because under `chamfer` there is a hard
+geometric constraint a radius does not have: **a chamfer must stay under half
+the element's height**, or the two cuts on one edge meet and the box
+degenerates into a lozenge. A chip given the panel corner is not slightly
+wrong, it is a different shape.
+
+```toml fid:shape
+strategy      = "chamfer"   # round | chamfer | square
+panel         = "1rem"      # cards, dialogs, sections (taller than ~5rem)
+control       = "0.5rem"    # buttons, inputs, nav items (~2.25rem and up)
+chip          = "0.375rem"  # badges, pills, tags (~1.75rem and up)
+border        = "2px"       # structural edges
+hair          = "1px"       # rules and dividers
+doodle_stroke = "2.25px"    # mark weight — fixed, never scaled
+edge_weight   = 1.5         # the weighted bottom/right edge; 1.0 flattens it
+# radius = "0.625rem"       # only read under strategy = "round"
+```
+
+`edge_weight` is one of two sides of the depth cue, not the whole of it — see
+"Texture and depth" below. Under `chamfer` a clipped element
+cannot cast an outer `box-shadow`, so elevation is carried by weighting the
+bottom and right edges instead, and the two corners between grade from light to
+heavy the way a bevel under one light source does. It was briefly fixed at `3`,
+which does not read as depth: at three times the base edge the bottom of a card
+reads as a border someone got wrong. Keep it close to `1` — the cue works at
+the threshold where you notice it without looking at it.
+
+A cut is a detail, not a silhouette. These are smaller than they were: at
+1.5rem a button stopped reading as a rectangle with cut corners and started
+reading as an octagon, which is a shape with an opinion of its own that
+competes with the label inside it. The corner should be noticed second.
+
+**Depth: `.cham-lift`.** A `clip-path` element cannot cast an outer
+`box-shadow` — the clip removes it — so elevation has to come from the edge.
+`.cham-lift` weights the bottom and right, and the two corners between grade
+from light to heavy, which is what a bevel under a single light source does.
+Use it on what is genuinely raised: a primary action, a floating panel. A page
+where everything lifts has nothing raised.
+
+Under `chamfer` and `square`, `--radius` is forced to 0 and the corner comes
+from `.cham-*` in the marks layer. The `--radius-*` scale is still emitted, so
+a component copied in from any shadcn-shaped registry resolves.
+
+**Spacing** — base 4px. Scale: `4 8 12 16 24 32 48 64 96`. Nothing between.
+
+**Shadows** — one flat shadow or none. Never multi-layer, never coloured.
+_(Under `chamfer`, note that a `clip-path` element cannot cast an outer
+box-shadow at all: the clip cuts it off. Elevation has to be the edge.)_
+
+---
+
+## 4a · Texture and depth
+
+A page of flat fills reads as a rendering of a design rather than as a made
+thing. Two treatments fix that, and under `chamfer` both are shaped by one
+fact: **a `clip-path` element cannot cast an outer `box-shadow`.** The clip
+removes it. Every conventional depth cue is therefore unavailable, which is why
+the two below are unusual.
+
+**The bevel has two sides.** Bottom and right edges are weighted by
+`edge_weight` — the dark side. The top inside edge of each fill carries a
+hairline `inset` highlight (`--surface-highlight`) — the lit side. Inset
+shadows paint inside the clip and survive it. Together they describe one light
+source, above and to the left. Nothing else on the page may imply a second one.
+
+A product that ships only the weighted edge has drawn half a bevel, and it
+reads as a border that is wrong rather than as a surface that is raised.
+
+**The grain.** One fixed, `pointer-events: none` layer over the viewport at
+`--grain-opacity`, generated by an SVG `feTurbulence` filter rather than
+shipped as an image — no request, no decode, resolution independent. Multiply
+on light, screen on dark, so the speckle sits *in* the surface, not on it.
+
+One fixed layer, never a texture per surface: noise attached to anything that
+scrolls repaints every frame. Remove it entirely under
+`prefers-reduced-motion` — a static dither across a full viewport is a known
+migraine trigger, and nothing is lost when it goes, because texture is not
+information.
+
+Neither may become visible as an effect. If you can point at the grain, it is
+too strong.
+
+Both live in `marks.css` (mechanism) reading two values you set in your own
+stylesheet (composition):
+
+```css
+:root {
+  --surface-highlight: oklch(1 0 0 / 0.55);
+  --grain-opacity: 0.035;
+}
+:root.dark {
+  /* a white highlight at 55% on a dark surface is a scratch, not a bevel */
+  --surface-highlight: oklch(1 0 0 / 0.07);
+  --grain-opacity: 0.055;
+}
+```
+
+---
+
+## 5 · Components
+
+**Start from shadcn/ui and adapt.** `npx shadcn@latest add <name>`, then change
+the corner and the surface; change nothing else. Focus rings, `aria-invalid`,
+disabled semantics, icon sizing and `render` composition come from upstream and stay as
+upstream ships them — they are the parts that are invisible when wrong, and
+nobody re-derives the whole list from memory. `button.tsx` and `card.tsx`
+arrive already adapted; see the capability's SKILL.md for exactly which three
+things "adapt" changes.
+
+
+> Say how each one looks, in the terms above. Silence here is the gap a default
+> fills.
+
+- **Button** — flat, no gradient. `.cham-sm`, `type-small` at weight 500.
+  One primary action per view; everything else is `.cham-outline`.
+- **Input** — card fill, `--border-w` edge, focus ring in `--ring`. No inner
+  shadow.
+- **Card** — `.cham`, 2px edge, 1.4rem padding. No shadow, no hover lift. A
+  card that reacts to the pointer is a button.
+- **Chip / status pill** — `.cham-xs`, `type-small`, muted foreground. Says
+  what is actually true; never decorative.
+- **Nav** — text links at `type-small`, no icons. Sticky, frosted, `.cham-b`.
+- **Table** — zebra striping in `--muted`, `--hair-w` rules, no outer border.
+
+### Page shapes
+
+`fid add component sections` — `Section` `Band` `Eyebrow` `SectionHead` `Hero`
+`LiveDot` `StepList` `StatusCard` `CardGrid` `Feature` `FeatureList` `Cta`.
+
+Build pages out of these rather than out of divs. They read named type steps
+and tokens, they carry the rhythm and the measure, and none of them will let
+you pass a gradient. The icon grid is replaced by `Feature` — a rule and a real
+sentence, because an icon beside a four-word label is decoration standing in
+for a reason.
+
+### Annotation, with a budget
+
+`Arrow` · `Circle` · `Underline` · `Bracket` · `Burst` · `Check` · `Cross` ·
+`Note` — installed by `fid add component doodle`.
+
+> **At most two marks per viewport, one of them `tone="accent"`.**
+
+Three arrows on one screen is a clip-art page, and the device stops meaning
+anything the moment it is decoration. Marks are `aria-hidden` — one that points
+at text is emphasis, not information, and the text has to carry the meaning
+alone. They stroke in `--doodle-ink`, never `--foreground`.
+
+---
+
+## 5a · Surfaces beyond the web page
+
+Claude Design, Docs and Slides became one interface in September 2026. A design
+system that only describes a web page is now an incomplete one: the same
+declaration has to govern a deck and a document, or those come out generically
+styled while the site is exactly on brand — which is the original problem
+wearing a different hat.
+
+This block is **declared and validated but not generated from**. There is no
+stylesheet for a slide. The consumer is the skill an agent reads; the pipeline's
+job is to refuse a surface that maps to a type step or a colour the declaration
+does not have, so the mapping cannot quietly point at nothing.
+
+```toml fid:surfaces
+[slides]
+title       = "display"   # the one line on a title slide
+heading     = "h2"        # a heading inside a content slide
+body        = "subhead"   # slide body copy is read from further away than page copy
+small       = "small"     # slide numbers, sources, footnotes
+canvas      = "1280x720"
+max_points  = 4           # "one idea per slide" is advice until it is a number
+chart_order = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5"]
+never = [
+  "a gradient title slide",
+  "an icon beside every bullet",
+  "a slide that is only a chart with no sentence saying what it shows",
+  "stock photography",
+]
+
+[document]
+title   = "h1"
+heading = "h2"
+body    = "body"
+small   = "small"
+never = [
+  "a cover page with a full-bleed image",
+  "a three-column layout for running prose",
+]
+```
+
+Notes worth keeping:
+
+- **Slide body is `subhead`, not `body`.** A slide is read from three metres
+  away and a page from forty centimetres. Using the same step for both is the
+  most common way a deck built from a web design system comes out unreadable.
+- **`chart_order` may only name declared colours.** A deck cannot introduce a
+  sixth series colour by inventing one, which is exactly what happens when a
+  chart needs one more line than the palette has.
+- The global **Not this** list below applies to every surface. `never` here is
+  what is *additionally* forbidden on that one.
+
+---
+
+## 6 · Not this
+
+> The half a default cannot fill in. Most people skip this section. It is the
+> one that does the most work.
+
+This product does not use:
+
+- full-bleed hero with centred text over a gradient
+- icon-grid feature sections
+- testimonial carousels, logo walls, "trusted by" strips
+- three-column link-list footers
+- pill / `rounded-full` anything
+- multi-layer or coloured shadows
+- an icon beside every navigation label
+- hover lifts, scale transforms, scroll-reveal fades on content
+- more than two annotation marks in one viewport
+
+Instead: editorial column, long measure, section bands separated by a rule,
+figures inline with the text that explains them, and annotation used sparingly
+enough that it still means something.
+
+---
+
+## 7 · Changelog
+
+> A visual decision that changed without a line here is one the next person
+> will change back.
+
+- _(date)_ · Scaffolded from the Fiducial `design` capability defaults.
+"""
+
+[templates."fiducial.toml"]
+source_version = "0.44.1"
+hash = "ebc21b4d255d10d67670d319a60cff0ca4fcfcaa2a4cdf5229a2f13318aced49"
+base_content = """
+# fiducial.toml — product configuration
+# Generated by `fid new split-site` (fiducial 0.44.1).
+# Edit product.name, product.version, and spine.enabled.
+# Do not edit [guard] unless you know what you are changing.
+
+[product]
+name    = "split-site"
+version = "0.1.0"
+
+[spine]
+# Set to true to use the L0 Rust crates (fiducial-core, fiducial-quantity, …).
+# Leave false for pure-web products that need no shared Rust logic.
+enabled = false
+
+[capabilities]
+# Installed capability identifiers added by `fid add`.
+enabled = []
+
+[advise]
+# Advisory review (`fid advise`) is part of how this product is worked on: the
+# agent runs it before calling a change done, fixes what it agrees with, and runs
+# it again. It asks models what no deterministic check can, needs a key (`fid
+# advise key set`, or OPENROUTER_API_KEY in the environment), and never gates
+# anything, so it is not a CI step. Set false at any time to switch the asking
+# off; nothing else reads it.
+enabled = true
+
+[guard]
+# Active portable guard rules. Command names match only in command position —
+# never inside quoted strings or as another command's argument (§11 of the
+# design spec). Every name here must resolve to a rule that can actually fire;
+# `fid doctor` reports one that does not.
+rules = [
+    "no-direct-main-push",
+    "no-unpinned-cli-fetch",
+]
+"""
+
+[templates."pipelines/deploy.toml"]
+source_version = "0.44.1"
+hash = "60762295df7f412a1df8488c43c53e8b9729d7ea90c3d90cc3365d48949cd912"
+base_content = """
+name     = "deploy"
+executor = "fid-deploy"
+# One of these, by `[deploy] shape`: a standalone Worker's `wrangler.toml`, or
+# the `wrangler.jsonc` of a Next.js or SvelteKit app that is the Worker.
+outputs  = ["apps/worker/wrangler.toml", "apps/web/wrangler.jsonc"]
+
+# `wrangler.toml` is a derivation, not a template.
+#
+# Which bindings a Worker needs is already declared: `[adapters] database =
+# "d1"` says the product wants D1, and `D1Database` reads a fixed `env.DB`.
+# Writing the `[[d1_databases]]` block by hand is stating that fact a second
+# time — and the `worker-cloudflare` template's own commented example got it
+# wrong, binding `MY_DB` where every adapter reads `DB`.
+#
+# So: select vendors in `[adapters]`, put the ids only your Cloudflare account
+# knows in `[deploy]`, and this pipeline writes the file. `fid derive --check`
+# fails when it is stale or hand-edited, the same as every other artifact.
+#
+# Secrets are named in a comment, never written — `wrangler secret put` is the
+# only place their values belong.
+#
+# ## The output path says two things
+#
+# **Where** the config goes, and **which format** it is written in. A path
+# ending `.json` or `.jsonc` is written as JSONC; anything else is TOML. Both
+# are formats wrangler reads, and which one a product wants is not derivable
+# from anything else — a SvelteKit product generated by `create-cloudflare`
+# already has a `wrangler.jsonc` and would rather not have two configs in two
+# formats disagreeing.
+#
+# A SvelteKit product therefore declares:
+#
+#     outputs = ["wrangler.jsonc"]
+#
+# at the product root — because `apps/web` IS the Worker under
+# `@sveltejs/adapter-cloudflare`, and the adapter looks for the config there —
+# together with `[deploy] shape = "sveltekit"`.
+"""
+
+[templates."pipelines/design.toml"]
+source_version = "0.44.1"
+hash = "25e1479846bc9fbfccc31086dbdb0d3d8b2ddb6b269bc1e5a4e57acea1b7719e"
+base_content = """
+name     = "design"
+executor = "fid-design"
+args     = ["design-system.md"]
+outputs  = ["apps/web/src/app/tokens.css", "design/tokens.json", "registry.json"]
+
+# `design-system.md` is the declaration. The prose in it is for people; the
+# fenced ```toml fid:<section> blocks are what this pipeline reads. One file,
+# because a design system whose values live apart from their reasons is two
+# declarations that disagree the first time either moves.
+#
+# The output is the token stylesheet ONLY — colours, the four type roles, the
+# shape scale, the `@theme inline` mapping, and one class per named type step.
+# `globals.css` is product-owned and imports it. That split is deliberate: the
+# base layer and the commentary around it are prose too, and a generator that
+# owned the whole stylesheet would delete them on every run.
+#
+# The palette is measured before it is written. `fid:contrast` declares the
+# pairs and their minimums; a palette that misses one fails `fid derive`. "Do
+# not eyeball it" is advice until something measures.
+#
+# `fid derive --check` fails when the output is missing or stale against
+# `fiducial.lock`, the same as every other pipeline's outputs — which is what
+# finally makes the declaration and the stylesheet unable to disagree.
+#
+# The same path in a SvelteKit product: `src/app/` is this capability's
+# directory on every framework, and the SvelteKit app's `app.css` imports
+# `./app/tokens.css` from there.
+"""
+
+[templates."pipelines/security-astro.toml"]
+source_version = "0.44.1"
+hash = "c7bbb001c330dacb7b0f781e4319b87718d7973df7fb6c0e4554ec3fdfbf0dd5"
+base_content = """
+name     = "security-astro"
+executor = "fid-security"
+args     = ["headers-file"]
+outputs  = ["apps/web/public/_headers"]
+
+# The response headers, derived from the platform's one table (security.rs), so
+# this file cannot disagree with the other frameworks' or with the self-hosted
+# Caddyfile. The only choice a product makes is `[security] hsts_preload`.
+#
+# Edit nothing here by hand: `fid derive --check` fails on a changed copy.
+"""
+
+[templates."pipelines/thesis.toml"]
+source_version = "0.44.1"
+hash = "a5d4f4e2f603e00abf72064259499e83927725f1a5b3ad64f6b6762c7d46f81c"
+base_content = """
+name     = "thesis"
+executor = "fid-thesis"
+outputs  = [
+  "PITCH.md",
+  "apps/web/src/generated/thesis.ts",
+]
+
+# `thesis.toml` is the declaration. These are what it derives.
+#
+# `PITCH.md` is the arc assembled in the order you would say it out loud —
+# what, for whom, the problem, why now, why us, how, where, then what would
+# prove it wrong and where it actually stands. Sections you have not declared
+# are left out rather than stubbed, so a partial pitch reads as one you are
+# still working out instead of as an unfilled form.
+#
+# `thesis.ts` is the same claim as a typed constant, so a landing page or a
+# metadata export *imports* the sentence instead of retyping it. That is the
+# entire point: the wording lives in one file and everything else points at it.
+#
+# Both outputs wait for what they need. No thesis declared yet → nothing is
+# derived and `fid derive --check` does not ask for either, so a product is
+# never blocked on having thought of its claim. No app at `apps/web` → the
+# TypeScript module is not applicable and `PITCH.md` derives on its own, which
+# is what a product with a thesis and no website should get.
+#
+# `apps/web` is the `fid add app next` convention. A SvelteKit product moves
+# that second path; the declaration does not move.
+#
+# Deliberately NOT derived here: README.md, the i18n catalogs, and the hero
+# copy. Those stay hand-written, and `fid advise` checks them against the claim
+# instead — flagging drift without rewriting. A generated region inside a
+# translated catalog would mean deriving every locale from an English sentence
+# through a pipeline that has no translator.
+"""
+
+[templates."pnpm-workspace.yaml"]
+source_version = "0.44.1"
+hash = "0a3eae15cfc661f44ee2c27c08bbf8f0c577161d4cf07b060f6792f66d7ad939"
+base_content = """
+# The product is one pnpm workspace, rooted here.
+#
+# It used to live at `apps/web/pnpm-workspace.yaml`, which made the web app a
+# workspace of its own. In a product that already had a root workspace (fon),
+# running pnpm from `apps/web` then started a second install with its own
+# lockfile and its own `node_modules`, and failed on the install scripts the
+# root had allowed. One root, every app under it.
+#
+# A product that already has this file keeps its own: `fid add` and
+# `fid upgrade` never overwrite a file the platform did not write.
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Since pnpm 10 a dependency's install script does not run unless it is
+# allowed, and pnpm 11 fails the install — and then refuses `pnpm build`,
+# `pnpm dev` and every other script — while one is undecided. Biome's
+# postinstall only checks that its platform binary landed, so it is allowed.
+# `esbuild`, `workerd` and `sharp` are the same kind: each fetches or checks its
+# own platform binary. `wrangler` and OpenNext (the deploy path of a Next.js
+# product) bring the first two, Next's image tooling the third, and both of
+# the products built on this platform had to allow them by hand.
+# `allowBuilds` (pnpm 10.26+) replaced `onlyBuiltDependencies`, which pnpm 11
+# ignores.
+allowBuilds:
+  "@biomejs/biome": true
+  esbuild: true
+  sharp: true
+  workerd: true
+"""
+
+[templates."scripts/build-design-system.mjs"]
+source_version = "0.44.1"
+hash = "feab13ad63fb4745e0e949f770e7451800d21bf3bac73486d6f2daa984c2d406"
+base_content = '''
+/**
+ * Builds the design-system gallery in `design-system/`.
+ *
+ *   node scripts/build-design-system.mjs
+ *
+ * ## Why this is generated and not written
+ *
+ * The tokens are NOT retyped here — they are read from the app's global
+ * stylesheet, which stays the single declaration. That is the whole reason the
+ * gallery is generated: a hand-built swatch page drifts from the product within
+ * a week and then actively lies about what the system is.
+ *
+ * If a swatch here looks wrong, the token is wrong. Fix it upstream.
+ *
+ * ## What you are expected to edit
+ *
+ * `CONFIG` below, and the `pages` at the bottom. Everything between them is
+ * plumbing. Adding a page is adding an entry to `pages`.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+const ROOT = join(import.meta.dirname, "..");
+
+const CONFIG = {
+  /** The derived token stylesheet — colours, type roles, shape, named steps. */
+  tokens: "apps/web/src/app/tokens.css",
+  /** The mechanism layer. Inlined into the previews, which have no build step. */
+  marks: "apps/web/src/app/marks.css",
+  /**
+   * The app's own stylesheet, for anything it declares that is not a token —
+   * composed surfaces, a glow, a veil. Its `@import`s are stripped; its base
+   * layer is harmless in a preview and its extras are the point.
+   */
+  app: "apps/web/src/app/globals.css",
+  /** Where the gallery lands. */
+  out: "design-system",
+  /**
+   * Fonts for the preview pages only.
+   *
+   * The app self-hosts its faces (next/font, @font-face); these standalone HTML
+   * files have no bundler, so they pull the same families from a CDN. Keep this
+   * list in step with the `fid:type` block in `design-system.md` — if a preview
+   * shows a face the product does not load, the gallery is lying in the other
+   * direction.
+   */
+  fontHref:
+    "https://fonts.googleapis.com/css2" +
+    "?family=Chakra+Petch:wght@500;600;700" +
+    "&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600" +
+    "&family=Caveat:wght@500;600" +
+    "&family=JetBrains+Mono:wght@400;500" +
+    "&display=swap",
+};
+
+const read = (rel) => readFileSync(join(ROOT, rel), "utf8");
+
+// The previews are plain HTML with no build step, so every `@import` has to be
+// resolved here: Tailwind is dropped (the handful of utilities the previews use
+// are declared below) and the rest is inlined in cascade order.
+const stripImports = (css) => css.replace(/^\s*@import\s+[^;]+;\s*$/gm, "");
+
+const tokens = stripImports(read(CONFIG.tokens));
+const appExtras = stripImports(read(CONFIG.app));
+
+const PREVIEW_CSS = `
+${tokens}
+
+${read(CONFIG.marks)}
+
+${appExtras}
+
+/* ── preview-only scaffolding (not part of the design system) ─────────────── */
+body { font-family: var(--type-body); padding: 2rem; background: var(--background); color: var(--foreground); }
+.row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.stack { display: grid; gap: 1.5rem; }
+.grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.label { font-family: var(--type-display); font-size: .7rem; text-transform: uppercase; letter-spacing: .14em; color: var(--muted-foreground); }
+.swatch { height: 72px; }
+.btn { padding: .8rem 1.4rem; font-family: var(--type-body); font-size: .875rem; font-weight: 500; cursor: pointer; border: 0; color: inherit; }
+.btn-primary { --edge: var(--primary); --fill: var(--primary); color: var(--primary-foreground); }
+.btn-outline { --fill: transparent; }
+.chip { font-family: var(--type-body); font-size: .75rem; padding: .35rem .8rem; color: var(--muted-foreground); display: inline-block; }
+.card { padding: 1.4rem; }
+h1, h2, h3 { margin: 0; }
+p { margin: 0; }
+code { font-family: var(--type-mono); font-size: .85em; }
+figure { margin: 0; }
+`;
+
+const page = (title, group, subtitle, body) => `<!-- @dsCard group="${group}" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="${CONFIG.fontHref}" rel="stylesheet">
+<style>${PREVIEW_CSS}</style>
+</head>
+<body>
+<div class="stack">
+  <div>
+    <p class="label">${group}</p>
+    <h2 class="type-h2" style="margin-top:.35rem">${title}</h2>
+    <p class="type-small" style="color:var(--muted-foreground);margin-top:.5rem;max-width:68ch">${subtitle}</p>
+  </div>
+  ${body}
+</div>
+</body>
+</html>`;
+
+/** One colour, its value, and what it is for. A swatch without a role is decoration. */
+const swatch = (name, varName, note) => `
+  <figure>
+    <div class="cham swatch" style="--edge: var(${varName}); --fill: var(${varName})"></div>
+    <figcaption>
+      <p class="type-small" style="margin-top:.45rem;font-weight:600">${name}</p>
+      <p class="type-small" style="color:var(--muted-foreground);font-size:.72rem">${note}</p>
+    </figcaption>
+  </figure>`;
+
+/** One step of the named scale, rendered at its own size. */
+const step = (cls, spec, sample) => `
+  <div>
+    <p class="label">${cls} · ${spec}</p>
+    <p class="${cls}" style="margin-top:.4rem">${sample}</p>
+  </div>`;
+
+// ── Pages ────────────────────────────────────────────────────────────────────
+// Edit freely. Each entry is one card in the gallery.
+
+const pages = {
+  "foundations/color.html": page(
+    "Colour",
+    "Foundations",
+    "Every value is a token. Nothing here is written at a call site, and a colour that is not on this page does not exist in the product.",
+    `<div class="grid">
+      ${swatch("Primary", "--primary", "primary actions and links")}
+      ${swatch("Accent", "--accent", "highlights — never white text on it")}
+      ${swatch("Background", "--background", "page ground")}
+      ${swatch("Foreground", "--foreground", "body text")}
+      ${swatch("Muted", "--muted", "section bands, inset surfaces")}
+      ${swatch("Muted foreground", "--muted-foreground", "secondary text and captions — the pair most likely to fail AA")}
+      ${swatch("Border", "--border", "card edges and rules")}
+      ${swatch("Destructive", "--destructive", "errors only")}
+    </div>
+    <div class="cham card">
+      <p class="label">Annotation ink</p>
+      <div class="row" style="margin-top:.8rem">
+        <div style="width:44px;height:44px;background:var(--doodle-ink)"></div>
+        <div style="width:44px;height:44px;background:var(--doodle-accent)"></div>
+        <p class="type-small" style="color:var(--muted-foreground);max-width:52ch">Marks stroke in <code>--doodle-ink</code>, deliberately quieter than body text. <code>--doodle-accent</code> is the one that gets to shout — at most one mark per viewport.</p>
+      </div>
+    </div>`,
+  ),
+
+  "foundations/type.html": page(
+    "Typography",
+    "Foundations",
+    "Four roles, ten steps, nothing outside them. The display face is not the body face at a larger size — that difference is most of what separates a designed page from a generated one.",
+    `<div class="stack">
+      ${step("type-display", "display · 3.75rem / 1.04 / 600", "The display face")}
+      ${step("type-h1", "display · 2.75rem / 1.1 / 600", "A section heading")}
+      ${step("type-h2", "display · 2rem / 1.18 / 600", "A subsection heading")}
+      ${step("type-h3", "display · 1.25rem / 1.3 / 600", "A card title")}
+      ${step("type-subhead", "body · 1.1875rem / 1.6 / 400", "The sentence under a heading, set in the body face so the eye changes voice rather than just size.")}
+      ${step("type-body", "body · 1rem / 1.65 / 400", "Running text. Measure caps at sixty-eight characters, because a wider line is not a longer line — it is a line nobody finishes.")}
+      ${step("type-small", "body · 0.875rem / 1.6 / 400", "Captions, secondary detail, and the small print that still has to be read.")}
+      ${step("type-eyebrow", "display · 0.75rem / 600 / 0.18em", "Section label")}
+      ${step("doodle-note", "script · 1.25rem / 1.25 / 500", "…and the hand in the margin")}
+      ${step("type-mono", "mono · 0.8125rem / 1.5 / 400", "01 · 02 · 03 · 04 — tabular figures on by default")}
+    </div>`,
+  ),
+
+  "foundations/shape-space.html": page(
+    "Shape and space",
+    "Foundations",
+    "Corners are a strategy, not a number. One scalar can say how much; it can never say what kind, which is why every product built on a single --radius has the same silhouette.",
+    `<div class="grid">
+      <figure><div class="cham" style="height:80px"></div><figcaption class="type-small" style="margin-top:.5rem">--corner-panel · cards and panels</figcaption></figure>
+      <figure><div class="cham-sm" style="height:80px"></div><figcaption class="type-small" style="margin-top:.5rem">--corner-control · buttons, nav</figcaption></figure>
+      <figure><div class="cham-xs" style="height:80px"></div><figcaption class="type-small" style="margin-top:.5rem">--corner-chip · chips and pills</figcaption></figure>
+      <figure><div class="cham-b" style="height:80px"></div><figcaption class="type-small" style="margin-top:.5rem">bottom-only · the bar shape</figcaption></figure>
+      <figure><div class="cham" style="height:80px;--edge:var(--primary);--fill:var(--primary)"></div><figcaption class="type-small" style="margin-top:.5rem">solid · edge and fill agree</figcaption></figure>
+    </div>
+    <div class="cham card">
+      <p class="label">Why three sizes and not one scalar</p>
+      <p class="type-small" style="color:var(--muted-foreground);margin-top:.6rem;max-width:68ch">A chamfer must stay under half the element's height, or the two cuts on one edge meet and the box degenerates into a lozenge. A chip given the panel corner is not slightly wrong — it is a different shape. That constraint is the reason the scale is tied to element classes rather than to a size ramp.</p>
+      <p class="type-small" style="color:var(--muted-foreground);margin-top:.8rem;max-width:68ch">The border is not a <code>border</code>: <code>clip-path</code> cuts a stroke off along the diagonal and leaves the corners bare. So the element's own background paints the edge and an inset pseudo-element paints the fill. Callers set <code>--edge</code> and <code>--fill</code>.</p>
+    </div>`,
+  ),
+
+  "components/actions.html": page(
+    "Buttons and status",
+    "Components",
+    "One primary action per view. The status pill is the honest one — it says what is actually true about a thing, and the design system exists partly to keep it that way.",
+    `<div class="stack">
+      <div><p class="label">Buttons</p><div class="row" style="margin-top:.6rem">
+        <button type="button" class="cham-sm btn btn-primary">Primary action</button>
+        <button type="button" class="cham-sm btn btn-outline">Secondary</button>
+        <button type="button" class="cham-xs btn" style="--fill: transparent; --edge: transparent">Ghost</button>
+      </div></div>
+      <div><p class="label">Status pills</p><div class="row" style="margin-top:.6rem">
+        <span class="cham-xs chip">Designed</span><span class="cham-xs chip">Planned</span><span class="cham-xs chip">Roadmap</span>
+      </div></div>
+      <div><p class="label">Live badge</p><div class="row" style="margin-top:.6rem">
+        <span class="cham-xs chip" style="display:inline-flex;align-items:center;gap:.45rem;padding:.3rem .7rem">
+          <span style="width:6px;height:6px;border-radius:999px;background:var(--accent);display:inline-block"></span>In development
+        </span>
+      </div></div>
+    </div>`,
+  ),
+
+  "components/marks.html": page(
+    "Annotation marks",
+    "Components",
+    "The one device here a layout algorithm cannot imitate: a mark says someone looked at this and pointed. Which is exactly why it is rationed — at most two per viewport, at most one of them in the accent ink.",
+    `<div class="grid">
+      <figure>
+        <svg viewBox="0 0 120 44" fill="none" stroke="var(--doodle-ink)" stroke-width="var(--doodle-stroke)" stroke-linecap="round" stroke-linejoin="round" style="width:100%;overflow:visible">
+          <path d="M4 11 C 32 3, 74 7, 103 27" pathLength="1"/><path d="M 87 20 L 105 29 L 94 12" pathLength="1"/>
+        </svg>
+        <figcaption class="type-small" style="margin-top:.5rem">Arrow · curve</figcaption>
+      </figure>
+      <figure>
+        <svg viewBox="0 0 120 70" fill="none" stroke="var(--doodle-ink)" stroke-width="var(--doodle-stroke)" stroke-linecap="round" stroke-linejoin="round" style="width:100%;overflow:visible">
+          <path d="M5 60 C 17 24, 53 5, 70 21 C 81 32, 62 47, 51 36 C 39 24, 63 9, 89 16 C 101 19, 108 26, 112 35" pathLength="1"/><path d="M 103 25 L 113 37 L 98 40" pathLength="1"/>
+        </svg>
+        <figcaption class="type-small" style="margin-top:.5rem">Arrow · loop</figcaption>
+      </figure>
+      <figure>
+        <svg viewBox="0 0 200 90" fill="none" stroke="var(--doodle-accent)" stroke-width="var(--doodle-stroke)" stroke-linecap="round" stroke-linejoin="round" style="width:100%;overflow:visible">
+          <path d="M150 12 C 109 1, 39 5, 19 30 C 1 52, 30 78, 85 82 C 141 86, 187 69, 188 43 C 189 21, 159 9, 127 8" pathLength="1"/>
+        </svg>
+        <figcaption class="type-small" style="margin-top:.5rem">Circle · overshoots its own start, on purpose</figcaption>
+      </figure>
+      <figure>
+        <svg viewBox="0 0 120 12" fill="none" stroke="var(--doodle-ink)" stroke-width="var(--doodle-stroke)" stroke-linecap="round" stroke-linejoin="round" style="width:100%;overflow:visible">
+          <path d="M2 7 C 12 2, 20 10, 30 6 C 40 2, 48 10, 58 6 C 68 2, 76 10, 86 6 C 96 2, 106 10, 118 5" pathLength="1"/>
+        </svg>
+        <figcaption class="type-small" style="margin-top:.5rem">Underline · squiggle</figcaption>
+      </figure>
+      <figure>
+        <svg viewBox="0 0 44 36" fill="none" stroke="var(--doodle-ink)" stroke-width="var(--doodle-stroke)" stroke-linecap="round" stroke-linejoin="round" style="height:44px;overflow:visible">
+          <path d="M3 18 C 9 22, 13 27, 17 33 C 23 20, 31 9, 42 2" pathLength="1"/>
+        </svg>
+        <figcaption class="type-small" style="margin-top:.5rem">Check · confirmed</figcaption>
+      </figure>
+      <figure>
+        <svg viewBox="0 0 36 36" fill="none" stroke="var(--doodle-ink)" stroke-width="var(--doodle-stroke)" stroke-linecap="round" stroke-linejoin="round" style="height:44px;overflow:visible">
+          <path d="M4 4 C 13 13, 22 23, 32 33" pathLength="1"/><path d="M32 4 C 23 13, 13 23, 4 33" pathLength="1"/>
+        </svg>
+        <figcaption class="type-small" style="margin-top:.5rem">Cross · dismissed</figcaption>
+      </figure>
+    </div>
+    <div class="cham card">
+      <p class="label">The rules</p>
+      <p class="type-small" style="color:var(--muted-foreground);margin-top:.6rem;max-width:68ch">Marks are <code>aria-hidden</code>: one that points at text is emphasis, not information, and the text has to carry the meaning alone. They stroke in <code>--doodle-ink</code>, never <code>--foreground</code> — an annotation at full text contrast is a second headline. The script face appears in <code>doodle-note</code> and nowhere else.</p>
+      <p style="margin-top:1rem"><span class="doodle-note" style="transform:rotate(-3deg);color:var(--doodle-ink)">…like this, and only like this</span></p>
+    </div>`,
+  ),
+
+  "components/cards.html": page(
+    "Cards",
+    "Components",
+    "Flat, 2px edge, no shadow and no hover lift. Under the chamfer strategy a clip-path element cannot cast an outer shadow anyway — so elevation is carried by the edge, which is the more honest cue.",
+    `<div class="grid">
+      <div class="cham card"><div class="row" style="justify-content:space-between;align-items:flex-start"><h3 class="type-h3">Card title</h3><span class="cham-xs chip">Status</span></div><p class="type-small" style="color:var(--muted-foreground);margin-top:.7rem">A status label is load-bearing: it says what is actually true about the thing, and it is the first place a design system starts telling comfortable lies.</p></div>
+      <div class="cham card"><div class="row" style="justify-content:space-between;align-items:flex-start"><h3 class="type-h3">Second card</h3><span class="cham-xs chip">Status</span></div><p class="type-small" style="color:var(--muted-foreground);margin-top:.7rem">Cards sit in a grid with a 1rem gutter and do not move when pointed at.</p></div>
+    </div>`,
+  ),
+
+  "components/navigation.html": page(
+    "Navigation",
+    "Components",
+    "Text links, no icons. Sticky, frosted, and chamfered along the bottom edge only — so the bar reads as hanging from the top of the viewport rather than floating near it.",
+    `<div style="border:1px solid var(--border);overflow:hidden">
+      <div style="position:relative;height:210px;background:var(--muted)">
+        <div class="frosted cham-b" style="--edge: var(--border);display:flex;align-items:center;gap:1.5rem;padding:0 1.25rem;height:64px">
+          <strong class="type-h3" style="font-size:.95rem">Product</strong>
+          <span class="type-small" style="margin-left:auto;display:flex;gap:1.5rem;color:var(--muted-foreground)">
+            <span>Section</span><span>Section</span><span>Section</span>
+          </span>
+          <button type="button" class="cham-sm btn btn-primary" style="padding:.5rem .9rem">Contact</button>
+        </div>
+        <p class="type-small" style="padding:1.5rem 1.25rem;color:var(--muted-foreground)">A clip-path element cannot cast an outer shadow, so the scroll cue is the 2px edge itself — transparent at rest, drawn once there is page behind the bar.</p>
+      </div>
+    </div>`,
+  ),
+};
+
+for (const [path, html] of Object.entries(pages)) {
+  const full = join(ROOT, CONFIG.out, path);
+  mkdirSync(dirname(full), { recursive: true });
+  writeFileSync(full, html);
+  console.log(`wrote ${CONFIG.out}/${path}`);
+}
+
+writeFileSync(join(ROOT, CONFIG.out, "tokens.css"), tokens);
+console.log(`wrote ${CONFIG.out}/tokens.css (copied from ${CONFIG.tokens})`);
+'''
+
+[templates."scripts/derive-logo.mjs"]
+source_version = "0.44.1"
+hash = "82a164e60590fb894ebd50ac96c879b476c8a29f381a4970a04889f72ec9024f"
+base_content = '''
+// The two logo primitives → one generated module everything else reads.
+//
+// `brand/icon.svg` and `brand/wordmark.svg` are the source of truth for the
+// mark. This script extracts their geometry into
+// `apps/web/src/generated/logo.ts` so React renders the same paths the SVG
+// files carry, rather than a second copy typed into a component.
+//
+// It exists because the copy was real and it was wrong: a favicon held the
+// mark from before it was redrawn, and its own comment said the duplication
+// was cheaper than deriving it. It was not — the site shipped the old mark at
+// 16px while the wordmark on the page showed the new one, and nothing could
+// have told anyone.
+//
+// The primitives name their parts with `data-layer` groups:
+//
+//   brand/icon.svg      `mark`     the mark — paths, filled evenodd
+//   brand/wordmark.svg  `letters`  the name — paths, in the ink colour
+//                       `accent`   optional — paths or polygons in the
+//                                  primary colour beside the letters
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+
+/**
+ * Reject a primitive that is not well-formed XML.
+ *
+ * A `.svg` file is served as `image/svg+xml` and parsed strictly, so a browser
+ * will refuse to render it — silently, as a broken image — where an HTML parser
+ * would have shrugged. The failure that prompted this check: a `--` inside an
+ * XML comment, which is illegal and is exactly what you get from writing a CLI
+ * flag like `derive --check` into a comment explaining the file.
+ *
+ * Only the comment-level trap is checked here, because it is the one that a
+ * human writing documentation will hit again and again.
+ */
+function assertWellFormed(name, svg) {
+  for (const m of svg.matchAll(/<!--([\s\S]*?)-->/g)) {
+    if (m[1].includes("--")) {
+      throw new Error(
+        `${name}: an XML comment contains "--", which is not legal and makes the file unrenderable. Rewrite the comment (a CLI flag like \`--check\` is the usual culprit).`,
+      );
+    }
+  }
+  if (!/<svg[\s>]/.test(svg)) throw new Error(`${name}: no <svg> element`);
+}
+
+/** Pull `<path d="…">`/`<polygon points="…">` and the viewBox out of an SVG. */
+function parse(svg) {
+  const viewBox = svg.match(/viewBox="([^"]+)"/)?.[1];
+  if (!viewBox) throw new Error("no viewBox");
+  const layer = (id) => {
+    const g = svg.match(new RegExp(`<g[^>]*data-layer="${id}"[^>]*>([\\s\\S]*?)</g>`))?.[1];
+    if (g === undefined) return null;
+    return {
+      paths: [...g.matchAll(/<path[^>]*\sd="([^"]+)"/g)].map((m) => m[1]),
+      polygons: [...g.matchAll(/<polygon[^>]*\spoints="([^"]+)"/g)].map((m) => m[1]),
+    };
+  };
+  return { viewBox, layer };
+}
+
+/**
+ * The mark's geometry, read straight from the two primitives.
+ *
+ * Exported so that anything else drawing this logo calls it instead of reading
+ * a derived file. That matters for ordering: `fid derive` does not run
+ * pipelines in dependency order — it has no `needs` field, and the order turned
+ * out to be neither alphabetical nor declared — so a script that reads
+ * `generated/logo.json` may run before the pipeline that writes it. Reading the
+ * primitives has no such hazard, because they are source, not derived.
+ */
+export function logoGeometry() {
+  const iconSvg = read("brand/icon.svg");
+  const wordSvg = read("brand/wordmark.svg");
+  assertWellFormed("brand/icon.svg", iconSvg);
+  assertWellFormed("brand/wordmark.svg", wordSvg);
+  const icon = parse(iconSvg);
+  const word = parse(wordSvg);
+
+  const mark = icon.layer("mark");
+  const letters = word.layer("letters");
+  const accent = word.layer("accent") ?? { paths: [], polygons: [] };
+  if (!mark) throw new Error('brand/icon.svg has no <g data-layer="mark"> group');
+  if (!letters) throw new Error('brand/wordmark.svg has no <g data-layer="letters"> group');
+  return {
+    iconViewBox: icon.viewBox,
+    markViewBox: markBox(mark.paths.join(" ")),
+    wordmarkViewBox: word.viewBox,
+    MARK: mark.paths.join(" "),
+    LETTERS: letters.paths,
+    ACCENT: accent,
+  };
+}
+
+/** The accent, as SVG elements in one colour. */
+export function accentSvg(accent, fill) {
+  return `<g fill="${fill}">${accent.paths.map((d) => `<path d="${d}"/>`).join("")}${accent.polygons.map((pts) => `<polygon points="${pts}"/>`).join("")}</g>`;
+}
+
+const g = logoGeometry();
+
+// A square box tight to the mark and centred on its own width, for the places
+// the mark is used bare (an app icon slot, a bullet, a favicon caption). Derived
+// from the path rather than typed, so it follows the drawing if the mark moves.
+function markBox(d) {
+  const n = d.match(/-?\d+(?:\.\d+)?/g).map(Number);
+  const xs = n.filter((_, i) => i % 2 === 0);
+  const ys = n.filter((_, i) => i % 2 === 1);
+  const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+  const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
+  const size = Math.max(x1 - x0, y1 - y0);
+  const cx = (x0 + x1) / 2;
+  return `${+(cx - size / 2).toFixed(4)} ${y0} ${size} ${size}`;
+}
+
+const lines = [
+  "// Generated by `node scripts/derive-logo.mjs` from the two logo primitives.",
+  "// Do not edit — edit brand/icon.svg or brand/wordmark.svg and re-derive.",
+  "//",
+  "// There are exactly two logo primitives and everything else is a view of",
+  "// them: the favicon, the app icon, the wordmark in the nav and the footer,",
+  "// the mark on a slide. A component that types out its own path data is a",
+  "// third logo that nobody will remember to update.",
+  "",
+  `export const iconViewBox = ${JSON.stringify(g.iconViewBox)} as const`,
+  "",
+  "/** Square and tight to the mark, in its own coordinates. */",
+  `export const markViewBox = ${JSON.stringify(g.markViewBox)} as const`,
+  `export const wordmarkViewBox = ${JSON.stringify(g.wordmarkViewBox)} as const`,
+  "",
+  "/** The mark. Fill-rule evenodd, in `--primary`. */",
+  `export const MARK = ${JSON.stringify(g.MARK)}`,
+  "",
+  "/** The wordmark's letters, in the ink colour. */",
+  `export const LETTERS = ${JSON.stringify(g.LETTERS, null, 2)} as const`,
+  "",
+  "/** The wordmark's accent, if it has one, in `--primary`. */",
+  `export const ACCENT = ${JSON.stringify(g.ACCENT, null, 2)} as const`,
+  "",
+];
+// JSON as well as TS. The TS module is for the React components; the JSON is
+// for the node scripts that also draw this mark — the design gallery, and
+// anything else that has to render it outside a bundler. Without it a script
+// keeps its own copy, which is precisely the failure this pipeline exists to
+// remove, and it had already happened twice.
+const json = g;
+const jsonOut = "apps/web/src/generated/logo.json";
+mkdirSync(dirname(new URL(`../${jsonOut}`, import.meta.url).pathname), { recursive: true });
+writeFileSync(new URL(`../${jsonOut}`, import.meta.url), `${JSON.stringify(json, null, 2)}\n`);
+console.log(`wrote ${jsonOut}`);
+
+// The wordmark, published for download.
+//
+// The press kit needs a file a journalist can save, and `brand/icon.svg`
+// already reaches `public/favicon.svg` through the brand pipeline. This puts
+// the other primitive beside it. Copied from the primitive rather than
+// re-emitted, so there is still exactly one drawing of the mark.
+const pub = "apps/web/public/wordmark.svg";
+mkdirSync(dirname(new URL(`../${pub}`, import.meta.url).pathname), { recursive: true });
+writeFileSync(new URL(`../${pub}`, import.meta.url), read("brand/wordmark.svg"));
+console.log(`wrote ${pub}`);
+
+// ── The asset set ────────────────────────────────────────────────────────────
+// What anybody outside this project is given: the wordmark and the mark, each
+// in a light-background and a dark-background variant, on **transparent**.
+//
+// Three properties, each for a reason someone hit:
+//
+//   · **Transparent.** An asset with a baked background can only be used on
+//     that background. The first thing a journalist or a partner does is put
+//     the mark on their own surface.
+//   · **Two variants, not one plus an instruction.** The mark at `--primary`
+//     is legible on light and muddy on dark, and the letters invert outright.
+//     "Use the other colour" is a rule nobody reads; two files is not.
+//   · **Colours from the tokens, not typed here.** The light variant is the
+//     light theme's `--primary` and `--foreground`; the dark variant is the
+//     dark theme's. Change the palette and the downloads follow.
+//
+// SVG here; `scripts/render-brand.mjs` renders the PNG of each, because a
+// slide deck and a print shop take PNG and this is the set they get.
+function tokenColour(css, name, theme) {
+  // tokens.css carries the hex in a comment beside each oklch value, which is
+  // the only place the literal exists — deriving it from oklch here would be a
+  // second colour pipeline.
+  const blocks = css.split("prefers-color-scheme: dark");
+  const scope = theme === "dark" ? (blocks[1] ?? "") : blocks[0];
+  return scope.match(new RegExp(`--${name}:[^;]+;\\s*/\\* (#[0-9A-Fa-f]{6})`))?.[1];
+}
+
+const tokensCss = read("apps/web/src/app/tokens.css");
+// The dark variant keeps the accent.
+//
+// Both variants are the mark in colour; what changes between them is the ink
+// the letters take, because black letters on a dark ground are not letters.
+// The mark and the accent stay `--primary` — the dark theme's value of it,
+// which is the lighter one, because a light theme's primary often goes muddy
+// on near black.
+//
+// This is allowed and declared (design-system.md § 3). The product has no dark
+// *theme*, which is a decision about the site's surfaces; it was never a
+// statement that the mark may not appear on a dark one. A logo that loses its
+// accent on half the surfaces it lands on is a logo with two identities.
+// Undeclared tokens fall back to neutral greys: never another product's palette.
+const THEMES = {
+  light: {
+    ink: tokenColour(tokensCss, "foreground", "light") ?? "#111111",
+    primary: tokenColour(tokensCss, "primary", "light") ?? "#333333",
+  },
+  dark: {
+    ink: tokenColour(tokensCss, "foreground", "dark") ?? "#F5F5F5",
+    primary: tokenColour(tokensCss, "primary", "dark") ?? "#CCCCCC",
+  },
+};
+
+const asset = (name, body) => {
+  const dest = `apps/web/public/brand/${name}.svg`;
+  mkdirSync(dirname(new URL(`../${dest}`, import.meta.url).pathname), { recursive: true });
+  writeFileSync(new URL(`../${dest}`, import.meta.url), body);
+  console.log(`wrote ${dest}`);
+};
+
+for (const [theme, { ink, primary }] of Object.entries(THEMES)) {
+  asset(
+    `wordmark-${theme}`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.wordmarkViewBox}" fill="none">\n` +
+      `  <g fill="${ink}">${g.LETTERS.map((d) => `<path d="${d}"/>`).join("")}</g>\n` +
+      `  ${accentSvg(g.ACCENT, primary)}\n` +
+      `  <path fill-rule="evenodd" d="${g.MARK}" fill="${primary}"/>\n</svg>\n`,
+  );
+  asset(
+    `icon-${theme}`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.markViewBox}" fill="none">\n` +
+      `  <path fill-rule="evenodd" d="${g.MARK}" fill="${primary}"/>\n</svg>\n`,
+  );
+}
+
+const out = "apps/web/src/generated/logo.ts";
+mkdirSync(dirname(new URL(`../${out}`, import.meta.url).pathname), { recursive: true });
+writeFileSync(new URL(`../${out}`, import.meta.url), lines.join("\n"));
+console.log(`wrote ${out}`);
+'''
+
+[templates."scripts/render-brand.mjs"]
+source_version = "0.44.1"
+hash = "33e97a214e1937167279883f861b34925d8b5c2e5470edefd06707fe572299e8"
+base_content = '''
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+// The brand SVGs → PNGs, staged for the bucket.
+//
+// `pnpm brand:render`, then `pnpm media:push`.
+//
+// ## Why PNG at all
+//
+// SVG is the asset to hand anyone who can take it, and the press page offers
+// it first. PNG is what a slide deck, a print shop, a conference badge and
+// half the CMSes in the world actually accept, so the set is offered in both
+// rather than in the one that is technically better.
+//
+// ## Why this is a script and not a pipeline
+//
+// The PNGs are media: they live in the bucket, not in git (`docs/media.md`).
+// A pipeline's outputs are artifacts `fid derive --check` compares, and
+// comparing a binary it cannot regenerate on a machine without the renderer
+// is a check that fails for the wrong reason. The SVGs — which ARE derived,
+// and are text — stay in the `logo` pipeline where the check works.
+import { Resvg } from "@resvg/resvg-js";
+
+const repo = fileURLToPath(new URL("..", import.meta.url));
+const read = (p) => readFileSync(join(repo, p), "utf8");
+
+// Width in pixels per asset. A wordmark is wide and a mark is square, so one
+// number for both would make one of them useless.
+const ASSETS = [
+  { name: "wordmark-light", width: 2400 },
+  { name: "wordmark-dark", width: 2400 },
+  { name: "icon-light", width: 1024 },
+  { name: "icon-dark", width: 1024 },
+];
+
+for (const { name, width } of ASSETS) {
+  const svg = read(`apps/web/public/brand/${name}.svg`);
+  // No background: `Resvg` leaves the canvas transparent unless told
+  // otherwise, which is the whole point of the set.
+  const png = new Resvg(svg, { fitTo: { mode: "width", value: width } }).render().asPng();
+  const dest = join(repo, "media", "press/gallery", `${name}.png`);
+  mkdirSync(dirname(dest), { recursive: true });
+  writeFileSync(dest, png);
+  console.log(`  ✓  press/gallery/${name}.png  (${width}px, transparent)`);
+}
+
+console.log(
+  `\n${ASSETS.length} asset(s) staged in media/press/gallery — \`pnpm media:push\` uploads them.`,
+);
+'''
+
+[templates."thesis.toml"]
+source_version = "0.44.1"
+hash = "212f0aa1a77e254dc790bd76e57126977355d0a8198c5f23f7e8653c1bd98730"
+base_content = """
+# thesis.toml — what split-site claims, and what would prove it wrong.
+#
+# Scaffolded by `fid new` (fiducial 0.44.1). Product-owned, and the one
+# file here worth filling in before anything else exists.
+#
+# A thesis is the single claim this product is built to test. Not a description
+# of what it does — a claim someone could argue with. If nobody could disagree
+# with it, it is a slogan and it will not help you decide anything.
+#
+# This file is APPEND-ONLY. When the claim sharpens, add a new [[thesis]] that
+# supersedes the old one and says why; never edit an entry. How the thinking
+# matured is most of what a reader wants, and editing a sentence destroys it.
+#
+# `claim` is the only required field. One rough line is a valid thesis and
+# nothing here blocks a build — `fid derive` produces identical bytes whether
+# this is complete or a stub. Fill the rest in as it becomes answerable.
+#
+#   fid thesis           what is claimed, and what is still unanswered
+#   fid thesis log       how the claim got here
+#   fid advise           is it falsifiable? could a reasonable person disagree?
+
+# Nothing is declared yet, and that is a valid state: no thesis means no
+# PITCH.md, and `fid derive --check` does not ask for one. Declare the first
+# claim whenever you have it —
+#
+#   fid thesis set "One sentence someone could disagree with."
+#
+# — or uncomment the block below and write it here. Either way the rest of this
+# file is yours to fill in over time.
+#
+# [[thesis]]
+# date  = "2026-01-01"
+# claim = "One sentence someone could disagree with."
+
+# The pitch, in the order you would say it out loud. `fid derive` assembles
+# PITCH.md from exactly these, skipping whatever is not yet declared.
+#
+# [thesis.arc]
+# what     = "What are you making?"
+# for_whom = "Who is it for? Specifically enough to go and find one."
+# problem  = "The tension it resolves. A conflict, not a topic."
+# why_now  = "What changed that makes this possible or urgent now?"
+# why_us   = "What do you carry that someone starting today does not?"
+# how      = "The mechanism — the smallest thing that would test the claim."
+# where    = "The geography, channel or context this happens in."
+
+# What makes it a thesis rather than a slogan. Fill these first if you fill
+# anything: a claim that cannot be wrong cannot be useful.
+#
+# [thesis.test]
+# falsified_by = "What would you have to observe to admit this is wrong?"
+# disagrees    = "Who is the reasonable person who disagrees, and why?"
+
+# What may honestly be claimed today, kept separate from what is intended.
+# This is what stops a derived pitch from overclaiming while you are still
+# building — say the unproven part plainly here and it stays said everywhere.
+#
+# [thesis.evidence]
+# proven  = ["What you have actually shown."]
+# not_yet = ["What you have not."]
+"""
+
+[artifacts."apps/card/public/_headers"]
+pipeline = "security-astro"
+source_version = "0.44.1"
+hash = "13725d2dfe933640ba835135f84fecfc8ab94a9272f222b6494a0234230fa248"
+
+[artifacts."apps/card/src/app/tokens.css"]
+pipeline = "design"
+source_version = "0.44.1"
+hash = "b120ba64c3a80b867357f503ad8e4635a29734a34cf6dae91ebb8c11b357ffb4"
+
+[artifacts."apps/card/src/generated/address.generated.ts"]
+pipeline = "address"
+source_version = "0.44.1"
+hash = "337406ad3beba4776c6176c6d69779d92f3c7e3289f7e30a10a6b34fd4f3c597"
+
+[artifacts."apps/card/worker.generated.ts"]
+pipeline = "deploy"
+source_version = "0.44.1"
+hash = "87e56f0aba7eac740e06f5ebacdb34099ccc4320e123fdfc50bffb5e99f08fde"
+
+[artifacts."apps/card/wrangler.jsonc"]
+pipeline = "deploy"
+source_version = "0.44.1"
+hash = "d7e6df042c8502056c3ed8b5ee2a920aa240f2047025fa7c0734796662d53fc7"
+
+[artifacts."apps/gift/public/_headers"]
+pipeline = "security-astro"
+source_version = "0.44.1"
+hash = "13725d2dfe933640ba835135f84fecfc8ab94a9272f222b6494a0234230fa248"
+
+[artifacts."apps/gift/src/app/tokens.css"]
+pipeline = "design"
+source_version = "0.44.1"
+hash = "b120ba64c3a80b867357f503ad8e4635a29734a34cf6dae91ebb8c11b357ffb4"
+
+[artifacts."apps/gift/src/generated/address.generated.ts"]
+pipeline = "address"
+source_version = "0.44.1"
+hash = "f8acd77c13d7f791e5a40d1ff490075f21e3d2455471b228fe83772e7e1963b0"
+
+[artifacts."apps/gift/worker.generated.ts"]
+pipeline = "deploy"
+source_version = "0.44.1"
+hash = "87e56f0aba7eac740e06f5ebacdb34099ccc4320e123fdfc50bffb5e99f08fde"
+
+[artifacts."apps/gift/wrangler.jsonc"]
+pipeline = "deploy"
+source_version = "0.44.1"
+hash = "ec845afe463d1e02def9ffce570789e9e0e7fc8b7ca58eef7997ade8e53fa264"
+
+[artifacts."apps/spaces/public/_headers"]
+pipeline = "security-astro"
+source_version = "0.44.1"
+hash = "13725d2dfe933640ba835135f84fecfc8ab94a9272f222b6494a0234230fa248"
+
+[artifacts."apps/spaces/src/app/tokens.css"]
+pipeline = "design"
+source_version = "0.44.1"
+hash = "b120ba64c3a80b867357f503ad8e4635a29734a34cf6dae91ebb8c11b357ffb4"
+
+[artifacts."apps/spaces/src/generated/address.generated.ts"]
+pipeline = "address"
+source_version = "0.44.1"
+hash = "f4d271b0639d8066e00b665ace691978e315085297e1027e732299da61bbdc7e"
+
+[artifacts."apps/spaces/wrangler.jsonc"]
+pipeline = "deploy"
+source_version = "0.44.1"
+hash = "0db8eea4061d5ef9bb0d7e0bd393c5dc9d5a7b30c77a48f345f4c10e34f008df"
+
+[artifacts."apps/thanks/public/_headers"]
+pipeline = "security-astro"
+source_version = "0.44.1"
+hash = "13725d2dfe933640ba835135f84fecfc8ab94a9272f222b6494a0234230fa248"
+
+[artifacts."apps/thanks/src/app/tokens.css"]
+pipeline = "design"
+source_version = "0.44.1"
+hash = "b120ba64c3a80b867357f503ad8e4635a29734a34cf6dae91ebb8c11b357ffb4"
+
+[artifacts."apps/thanks/src/generated/address.generated.ts"]
+pipeline = "address"
+source_version = "0.44.1"
+hash = "8ff5ab8299ae55a5c17b53e13db8a548c5fe0a0a40a20469ccab3d7599fc4e1a"
+
+[artifacts."apps/thanks/worker.generated.ts"]
+pipeline = "deploy"
+source_version = "0.44.1"
+hash = "87e56f0aba7eac740e06f5ebacdb34099ccc4320e123fdfc50bffb5e99f08fde"
+
+[artifacts."apps/thanks/wrangler.jsonc"]
+pipeline = "deploy"
+source_version = "0.44.1"
+hash = "6992970da143d947f1ddd386c16a821e987801202597d79544e4f38f65d9cba2"
+
+[artifacts."apps/web/public/_headers"]
+pipeline = "security-astro"
+source_version = "0.44.1"
+hash = "13725d2dfe933640ba835135f84fecfc8ab94a9272f222b6494a0234230fa248"
+
+[artifacts."apps/web/src/app/tokens.css"]
+pipeline = "design"
+source_version = "0.44.1"
+hash = "b120ba64c3a80b867357f503ad8e4635a29734a34cf6dae91ebb8c11b357ffb4"
+
+[artifacts."apps/web/src/generated/address.generated.ts"]
+pipeline = "address"
+source_version = "0.44.1"
+hash = "0437631a35bf9fc32b9fff6add895a217bbe5e032ad0b5b241c8e905e1adec1f"
+
+[artifacts."apps/web/wrangler.jsonc"]
+pipeline = "deploy"
+source_version = "0.44.1"
+hash = "8fd920ef375ba4f0565d0e657326e05916bbc9de84e010c280e5ad45971d4890"
+
+[artifacts."deploy/dispatch/src/index.ts"]
+pipeline = "deploy"
+source_version = "0.44.1"
+hash = "2b1319e9bee90c757e41569c75ee1966386d7d18e27a6688bb0886318841895f"
+
+[artifacts."deploy/dispatch/wrangler.jsonc"]
+pipeline = "deploy"
+source_version = "0.44.1"
+hash = "22ce3947eaab7b959c548a70e08e856d77ce0cdcf212a60d99f194b18336aff4"
+
+[artifacts."design/tokens.json"]
+pipeline = "design"
+source_version = "0.44.1"
+hash = "76facee257d310c10823cff999e50e5d22f47eca2346dedb95a68bb3bfd8d1a4"
+
+[artifacts."registry.json"]
+pipeline = "design"
+source_version = "0.44.1"
+hash = "65db3aa2bfcd85d27693702a475f32a51c95b4690b9358cff99bbf357b298ccf"
+
+[capabilities.deploy]
+source = "built-in"
+source_version = "0.44.1"
+hash = "41e9e0cc9c6ce5765aa24ae882067dcaa1cd0c486ce0db933162ec655c4c373e"
+description = "Cloudflare deploy config derived from [adapters] — wrangler.toml stops being hand-copied"
+declarations = ["deploy"]
+pipelines = ["pipelines/deploy.toml"]
+requires_adapters = []
+
+[capabilities.design]
+source = "built-in"
+source_version = "0.44.1"
+hash = "6cf3b2cd36573d5e3b98a2f3008ec000887bcc250e0190512efbc34f08ce2dc8"
+description = "Anti-default design system — four type roles, corner strategy, annotation marks"
+declarations = ["design-system.md"]
+pipelines = ["pipelines/design.toml"]
+requires_adapters = []
+
+[capabilities.web-astro]
+source = "built-in"
+source_version = "0.44.1"
+hash = "ec2a54ceb509d70b20ca18050a12b96b7a5303968a8babf85630389a05497684"
+description = "Astro static site: zero JavaScript by default, the design tokens, headers in public/_headers, deployed as Workers static assets"
+declarations = ["security"]
+pipelines = ["pipelines/security-astro.toml"]
+requires_adapters = []
+
+[inputs."design-system.md"]
+hash = "e1d3f88095e24fc5ea23456d0cfe5c8a98ab6256b6762cfb5fefa6dbcaa83a8e"
+pipelines = ["design"]
+
+[inputs."fiducial.toml#adapters"]
+hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+pipelines = ["deploy"]
+
+[inputs."fiducial.toml#apps"]
+hash = "ffd11830d2f3265a153fd9a6eb1273c5c7361cab8d66c7f3d98cfda16e077337"
+pipelines = [
+    "address",
+    "deploy",
+    "security-astro",
+]
+
+[inputs."fiducial.toml#brand"]
+hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+pipelines = ["design"]
+
+[inputs."fiducial.toml#deploy"]
+hash = "a1330918c52cc644a6b1f7e7f0e4bbbd306f534b1a73401ac011efe25bd5c44e"
+pipelines = ["deploy"]
+
+[inputs."fiducial.toml#design"]
+hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+pipelines = ["design"]
+
+[inputs."fiducial.toml#hosts"]
+hash = "e5ca6bd539111cb39e14b3c040c3af1eccc7a316435b622b2da625c59320bf6f"
+pipelines = [
+    "address",
+    "deploy",
+    "security-astro",
+]
+
+[inputs."fiducial.toml#mounts"]
+hash = "11944d8c90363ff092cbc26d88bfd5b2b5937d1e72e9345671cbb0f27ce46961"
+pipelines = [
+    "address",
+    "deploy",
+    "security-astro",
+]
+
+[inputs."fiducial.toml#product.name"]
+hash = "f79aeca5f0705070a86f4a3ff5a3c3f59ebba938a82dfc29e13907e1c7b20760"
+pipelines = [
+    "deploy",
+    "design",
+    "thesis",
+]
+
+[inputs."fiducial.toml#security"]
+hash = "b57bedba66158f6e990252efdcff0550b507ae019403e81fb2384a5f3889f3b4"
+pipelines = ["security-astro"]
+
+[inputs."thesis.toml"]
+hash = "212f0aa1a77e254dc790bd76e57126977355d0a8198c5f23f7e8653c1bd98730"
+pipelines = ["thesis"]

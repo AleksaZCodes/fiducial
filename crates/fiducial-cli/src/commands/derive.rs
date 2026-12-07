@@ -29,10 +29,51 @@ use crate::{
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 
-pub fn run(check: bool, pipeline_filter: Option<String>, ownership: bool) -> Result<()> {
+pub fn run(
+    check: bool,
+    pipeline_filter: Option<String>,
+    ownership: bool,
+    resolve: Option<String>,
+) -> Result<()> {
     let cwd = std::env::current_dir()?;
     let root = Config::find_root(&cwd)?;
+    if let Some(url) = resolve {
+        return print_resolution(&root, &url);
+    }
     run_with(&root, check, pipeline_filter, ownership)
+}
+
+fn print_resolution(root: &Path, url: &str) -> Result<()> {
+    use crate::address::{Owner, Space};
+    let config = Config::load(&root.join(CONFIG_FILE))?;
+    let (space, problems) = Space::from_config(&config);
+    if !problems.is_empty() {
+        bail!(
+            "the address space is inconsistent:\n  {}",
+            problems.join("\n  ")
+        );
+    }
+    let bare = url.split("://").last().unwrap_or(url);
+    let (host, path) = match bare.split_once('/') {
+        Some((h, p)) => (h, format!("/{p}")),
+        None => (bare, "/".to_string()),
+    };
+    match space.owner(host, &path) {
+        Owner::Mount(i) => {
+            let m = &space.mounts[i];
+            println!(
+                "{} — {} {} → {}",
+                m.unit,
+                m.host.name,
+                m.pattern.render(),
+                m.unit
+            );
+        }
+        Owner::Provisioned(u) => println!("{u} — a provisioned host, every path"),
+        Owner::Unowned(h) => println!("404 — no mount on {h} covers {path}"),
+        Owner::UnknownHost => println!("404 — {host} is not a declared or provisioned host"),
+    }
+    Ok(())
 }
 
 /// Derive inside a known product root.
@@ -332,7 +373,13 @@ fn executor_inputs(pipeline: &Pipeline, root: &Path) -> Vec<String> {
             v
         }
         "fid-legal" => cfg(&["legal", "brand", "i18n"]),
-        "fid-deploy" => cfg(&["deploy", "adapters", "product.name"]),
+        "fid-deploy" => {
+            let mut v = cfg(&["deploy", "adapters", "product.name"]);
+            if config().is_some_and(|c| crate::address::Space::is_declared(&c)) {
+                v.extend(cfg(&["hosts", "mounts", "apps"]));
+            }
+            v
+        }
         "fid-security" => {
             let mut v = cfg(&["security"]);
             if config().is_some_and(|c| crate::address::Space::is_declared(&c)) {
@@ -491,6 +538,12 @@ pub(crate) fn outputs_not_applicable(pipeline: &Pipeline, root: &Path) -> Vec<St
     match pipeline.executor.as_str() {
         "fid-identity" => identity_outputs_not_applicable(pipeline, root),
         // Both wrangler configs are declared; the shape writes one of them.
+        "fid-deploy"
+            if Config::load(&root.join(CONFIG_FILE))
+                .is_ok_and(|c| crate::address::Space::is_declared(&c)) =>
+        {
+            Vec::new()
+        }
         "fid-deploy" => Config::load(&root.join(CONFIG_FILE))
             .ok()
             .and_then(|c| deploy_target(pipeline, &c).ok().cloned())
@@ -1589,6 +1642,10 @@ fn run_fid_deploy(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
     }
     config.deploy.validate(&config.adapters)?;
 
+    if crate::address::Space::is_declared(&config) {
+        return run_fid_deploy_units(pipeline, working_dir, &config);
+    }
+
     let target = deploy_target(pipeline, &config)?;
 
     let plan = deploy_plan(&config)?;
@@ -1664,12 +1721,24 @@ struct DeployPlan {
     /// `(binding, class)`.
     durable_objects: Vec<(String, String)>,
     secrets: Vec<String>,
+    routes: Vec<(String, String)>,
+    custom_domains: Vec<String>,
+    services: Vec<(String, String)>,
+    notes: Vec<String>,
+    declared: bool,
 }
 
 fn deploy_plan(config: &Config) -> Result<DeployPlan> {
+    deploy_plan_with(config, &config.deploy, config.deploy.resolve_shape()?, true)
+}
+
+fn deploy_plan_with(
+    config: &Config,
+    d: &crate::config::Deploy,
+    shape: DeployShape,
+    from_adapters: bool,
+) -> Result<DeployPlan> {
     let product = &config.product.name;
-    let d = &config.deploy;
-    let shape = d.resolve_shape()?;
 
     // The Worker's name is its identity on the account: change it and you have
     // not renamed a deployment, you have created a second one and orphaned the
@@ -1774,7 +1843,9 @@ fn deploy_plan(config: &Config) -> Result<DeployPlan> {
     // ── Derived bindings ────────────────────────────────────────────────
     // Each appears exactly when [adapters] selected the vendor that reads it,
     // under the binding name that vendor's adapter class reads.
-    let d1 = if config.adapters.get("database") == Some("d1") {
+    let d1 = if (from_adapters && config.adapters.get("database") == Some("d1"))
+        || (!from_adapters && !d.d1_database_id.is_empty())
+    {
         let db_name = if d.d1_database_name.is_empty() {
             product.clone()
         } else {
@@ -1784,12 +1855,16 @@ fn deploy_plan(config: &Config) -> Result<DeployPlan> {
     } else {
         None
     };
-    let r2 = if config.adapters.get("storage") == Some("r2") {
+    let r2 = if (from_adapters && config.adapters.get("storage") == Some("r2"))
+        || (!from_adapters && !d.r2_bucket_name.is_empty())
+    {
         Some(d.r2_bucket_name.clone())
     } else {
         None
     };
-    let queue = if config.adapters.get("queue") == Some("cloudflare-queues") {
+    let queue = if (from_adapters && config.adapters.get("queue") == Some("cloudflare-queues"))
+        || (!from_adapters && !d.queue_name.is_empty())
+    {
         Some(d.queue_name.clone())
     } else {
         None
@@ -1813,27 +1888,33 @@ fn deploy_plan(config: &Config) -> Result<DeployPlan> {
     // first-occurrence order) — otherwise a product selecting both emits it
     // twice.
     let mut secrets: Vec<&str> = Vec::new();
-    if config.adapters.get("botProtection") == Some("turnstile") {
+    let adapters_for_secrets = if from_adapters {
+        config.adapters.clone()
+    } else {
+        crate::config::Adapters::default()
+    };
+    let adapters = &adapters_for_secrets;
+    if adapters.get("botProtection") == Some("turnstile") {
         secrets.push("TURNSTILE_SECRET_KEY");
     }
-    if config.adapters.get("email") == Some("resend") {
+    if adapters.get("email") == Some("resend") {
         secrets.push("RESEND_API_KEY");
     }
-    if config.adapters.get("newsletter") == Some("resend") {
+    if adapters.get("newsletter") == Some("resend") {
         secrets.push("RESEND_API_KEY");
         secrets.push("RESEND_AUDIENCE_ID");
     }
-    if config.adapters.get("ai") == Some("openrouter") {
+    if adapters.get("ai") == Some("openrouter") {
         secrets.push("OPENROUTER_API_KEY");
     }
-    if config.adapters.get("auth") == Some("supabase") {
+    if adapters.get("auth") == Some("supabase") {
         secrets.push("SUPABASE_URL");
         secrets.push("SUPABASE_ANON_KEY");
     }
-    if config.adapters.get("database") == Some("supabase") {
+    if adapters.get("database") == Some("supabase") {
         secrets.push("SUPABASE_DB_URL");
     }
-    if config.adapters.get("storage") == Some("supabase-storage") {
+    if adapters.get("storage") == Some("supabase-storage") {
         secrets.push("SUPABASE_URL");
         secrets.push("SUPABASE_SERVICE_ROLE_KEY");
     }
@@ -1862,7 +1943,258 @@ fn deploy_plan(config: &Config) -> Result<DeployPlan> {
             .map(|o| (o.binding.clone(), o.class.clone()))
             .collect(),
         secrets: secrets.into_iter().map(str::to_string).collect(),
+        routes: Vec::new(),
+        custom_domains: Vec::new(),
+        services: Vec::new(),
+        notes: Vec::new(),
+        declared: false,
     })
+}
+
+fn overlay(base: &crate::config::Deploy, over: &crate::config::Deploy) -> crate::config::Deploy {
+    let mut d = base.clone();
+    let set = |dst: &mut String, src: &String| {
+        if !src.is_empty() {
+            *dst = src.clone();
+        }
+    };
+    set(&mut d.name, &over.name);
+    set(&mut d.main, &over.main);
+    set(&mut d.compatibility_date, &over.compatibility_date);
+    set(&mut d.d1_database_id, &over.d1_database_id);
+    set(&mut d.d1_database_name, &over.d1_database_name);
+    set(&mut d.r2_bucket_name, &over.r2_bucket_name);
+    set(&mut d.queue_name, &over.queue_name);
+    set(&mut d.assets_directory, &over.assets_directory);
+    set(&mut d.assets_binding, &over.assets_binding);
+    if !over.compatibility_flags.is_empty() {
+        d.compatibility_flags = over.compatibility_flags.clone();
+    }
+    if over.workers_dev.is_some() {
+        d.workers_dev = over.workers_dev;
+    }
+    d.observability |= over.observability;
+    if !over.run_worker_first.is_empty() {
+        d.run_worker_first = over.run_worker_first.clone();
+    }
+    d.kv_namespaces.extend(over.kv_namespaces.iter().cloned());
+    d.durable_objects
+        .extend(over.durable_objects.iter().cloned());
+    d.vars
+        .extend(over.vars.iter().map(|(k, v)| (k.clone(), v.clone())));
+    d
+}
+
+struct UnitDeploy {
+    name: String,
+    d: crate::config::Deploy,
+    from_adapters: bool,
+    shape: DeployShape,
+}
+
+fn unit_deploy(config: &Config, space: &crate::address::Space, unit: &str) -> Result<UnitDeploy> {
+    let u = &space.units[unit];
+    let own = &config.apps[unit].deploy;
+    let shared = u.trust == crate::address::Trust::Shared;
+    let top = &config.deploy;
+    let mut base = if shared {
+        top.clone()
+    } else {
+        crate::config::Deploy {
+            compatibility_date: top.compatibility_date.clone(),
+            compatibility_flags: top.compatibility_flags.clone(),
+            ..Default::default()
+        }
+    };
+    base.route = String::new();
+    base.custom_domain = false;
+    base.zones = Vec::new();
+    if unit != "web" {
+        base.name = String::new();
+        base.main = String::new();
+        base.assets_directory = String::new();
+        base.assets_binding = String::new();
+        base.run_worker_first = Vec::new();
+    }
+    let mut d = overlay(&base, own);
+    d.shape = crate::apps::shape_of(&u.framework).to_string();
+    let shape = d.resolve_shape()?;
+    let name = if !own.name.is_empty() {
+        own.name.clone()
+    } else if unit == "web" {
+        match deploy_plan_with(config, &d, shape, shared)?.name {
+            n if top.name.is_empty() => n,
+            _ => top.name.clone(),
+        }
+    } else {
+        format!("{}-{unit}", config.product.name)
+    };
+    d.name = name.clone();
+    Ok(UnitDeploy {
+        name,
+        d,
+        from_adapters: shared,
+        shape,
+    })
+}
+
+pub(crate) fn unit_deploy_outputs(root: &Path, config: &Config) -> Vec<String> {
+    let (space, problems) = crate::address::Space::load(root, config);
+    if !problems.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = space
+        .units
+        .keys()
+        .map(|u| format!("apps/{u}/wrangler.jsonc"))
+        .collect();
+    if let Ok(plan) = crate::address::cloudflare::plan(&space, &config.deploy.zones) {
+        for u in crate::address::cloudflare::bound_units(&space, &plan) {
+            if space.units[&u].framework == "astro" {
+                out.push(format!("apps/{u}/worker.generated.ts"));
+            }
+        }
+        if plan.dispatcher.is_some() {
+            out.push("deploy/dispatch/wrangler.jsonc".into());
+            out.push("deploy/dispatch/src/index.ts".into());
+        }
+    }
+    out.sort();
+    out
+}
+
+pub(crate) struct LocalDispatch {
+    pub config: String,
+    pub source: String,
+    pub unit_configs: Vec<String>,
+}
+
+pub(crate) fn local_dispatch(root: &Path, config: &Config) -> Result<LocalDispatch> {
+    use crate::address::cloudflare as cf;
+    let (space, problems) = crate::address::Space::load(root, config);
+    if !problems.is_empty() {
+        bail!("{}", problems.join("; "));
+    }
+    let mut names = BTreeMap::new();
+    for unit in space.units.keys() {
+        names.insert(unit.clone(), unit_deploy(config, &space, unit)?.name);
+    }
+    let mut p = deploy_plan_with(
+        config,
+        &crate::config::Deploy {
+            compatibility_date: config.deploy.compatibility_date.clone(),
+            compatibility_flags: config.deploy.compatibility_flags.clone(),
+            shape: "worker".into(),
+            main: "src/index.ts".into(),
+            ..Default::default()
+        },
+        DeployShape::Worker,
+        false,
+    )?;
+    p.declared = true;
+    p.name = format!("{}-dev-dispatch", config.product.name);
+    p.vars = Vec::new();
+    p.services = names
+        .iter()
+        .map(|(u, n)| (cf::binding(u), n.clone()))
+        .collect();
+    let all: Vec<usize> = (0..space.mounts.len()).collect();
+    Ok(LocalDispatch {
+        config: render_wrangler_jsonc(&p),
+        source: cf::dispatcher_ts(&space, &all, ".localhost"),
+        unit_configs: space
+            .units
+            .keys()
+            .map(|u| format!("apps/{u}/wrangler.jsonc"))
+            .collect(),
+    })
+}
+
+fn run_fid_deploy_units(pipeline: &Pipeline, root: &Path, config: &Config) -> Result<()> {
+    use crate::address::cloudflare as cf;
+    let (space, problems) = crate::address::Space::load(root, config);
+    if !problems.is_empty() {
+        bail!("fid-deploy: {}", problems.join("; "));
+    }
+    let plan = cf::plan(&space, &config.deploy.zones)
+        .map_err(|e| anyhow::anyhow!("fid-deploy: {}", e.join("; ")))?;
+    let bound = cf::bound_units(&space, &plan);
+    let mut names = BTreeMap::new();
+    let mut decls = BTreeMap::new();
+    for unit in space.units.keys() {
+        let ud = unit_deploy(config, &space, unit)?;
+        names.insert(unit.clone(), ud.name.clone());
+        decls.insert(unit.clone(), ud);
+    }
+    let write = |rel: &str, body: &str| -> Result<()> {
+        if pipeline.outputs.iter().any(|o| o == rel) {
+            write_output(root, rel, body)?;
+        }
+        Ok(())
+    };
+    for (unit, ud) in &decls {
+        let mut p = deploy_plan_with(config, &ud.d, ud.shape, ud.from_adapters)?;
+        p.declared = true;
+        let edge = &plan.units[unit];
+        p.custom_domains = edge.custom_domains.clone();
+        p.routes = edge.routes.clone();
+        p.notes = edge.notes.clone();
+        if p.workers_dev.is_none() {
+            p.workers_dev = Some(false);
+        }
+        p.services = space.units[unit]
+            .calls
+            .iter()
+            .map(|c| (cf::binding(c), names[c].clone()))
+            .collect();
+        if ud.shape == DeployShape::Astro && bound.contains(unit) {
+            p.main = "worker.generated.ts".into();
+            if let Some((dir, _)) = p.assets.clone() {
+                p.assets = Some((dir, "ASSETS".into()));
+            }
+            write(
+                &format!("apps/{unit}/worker.generated.ts"),
+                &cf::passthrough_ts(),
+            )?;
+        }
+        write(
+            &format!("apps/{unit}/wrangler.jsonc"),
+            &render_wrangler_jsonc(&p),
+        )?;
+    }
+    if let Some(edge) = &plan.dispatcher {
+        let mut p = deploy_plan_with(
+            config,
+            &crate::config::Deploy {
+                compatibility_date: config.deploy.compatibility_date.clone(),
+                compatibility_flags: config.deploy.compatibility_flags.clone(),
+                shape: "worker".into(),
+                main: "src/index.ts".into(),
+                ..Default::default()
+            },
+            DeployShape::Worker,
+            false,
+        )?;
+        p.declared = true;
+        p.name = format!("{}-dispatch", config.product.name);
+        p.vars = Vec::new();
+        p.custom_domains = edge.custom_domains.clone();
+        p.routes = edge.routes.clone();
+        p.notes = edge.notes.clone();
+        p.workers_dev = Some(false);
+        let units: std::collections::BTreeSet<&String> =
+            plan.table.iter().map(|i| &space.mounts[*i].unit).collect();
+        p.services = units
+            .iter()
+            .map(|u| (cf::binding(u), names[*u].clone()))
+            .collect();
+        write("deploy/dispatch/wrangler.jsonc", &render_wrangler_jsonc(&p))?;
+        write(
+            "deploy/dispatch/src/index.ts",
+            &cf::dispatcher_ts(&space, &plan.table, ""),
+        )?;
+    }
+    Ok(())
 }
 
 const DEPLOY_HEADER: [&str; 5] = [
@@ -2009,7 +2341,16 @@ fn render_wrangler_jsonc(p: &DeployPlan) -> String {
             if line.is_empty() { "" } else { " " }
         ));
     }
+    if p.declared {
+        out = out.replace(
+            "// source of truth: [deploy] and [adapters] in fiducial.toml",
+            "// source of truth: [deploy], [adapters], [hosts], [[mounts]] and [apps] in fiducial.toml",
+        );
+    }
     out.push_str("// Editing this file by hand fails `fid derive --check`.\n");
+    for n in &p.notes {
+        out.push_str(&format!("// note: {n}\n"));
+    }
     out.push_str("{\n");
 
     let mut fields: Vec<String> = Vec::new();
@@ -2034,6 +2375,35 @@ fn render_wrangler_jsonc(p: &DeployPlan) -> String {
         } else {
             fields.push(format!("  \"route\": {}", q(&p.route)));
         }
+    }
+    if !p.custom_domains.is_empty() || !p.routes.is_empty() {
+        let mut entries: Vec<String> = p
+            .custom_domains
+            .iter()
+            .map(|d| format!("    {{ \"pattern\": {}, \"custom_domain\": true }}", q(d)))
+            .collect();
+        for (pattern, zone) in &p.routes {
+            entries.push(format!(
+                "    {{ \"pattern\": {}, \"zone_name\": {} }}",
+                q(pattern),
+                q(zone)
+            ));
+        }
+        fields.push(format!(
+            "  // Derived from [hosts] and [[mounts]]. A custom domain makes Cloudflare create the\n  // DNS record and certificate; a route needs a proxied record that already exists.\n  \"routes\": [\n{}\n  ]",
+            entries.join(",\n")
+        ));
+    }
+    if !p.services.is_empty() {
+        let entries: Vec<String> = p
+            .services
+            .iter()
+            .map(|(b, svc)| format!("    {{ \"binding\": {}, \"service\": {} }}", q(b), q(svc)))
+            .collect();
+        fields.push(format!(
+            "  // Service bindings: the apps this one calls (`calls`), or that the dispatcher forwards to.\n  // Deploy the target Workers before this one.\n  \"services\": [\n{}\n  ]",
+            entries.join(",\n")
+        ));
     }
     if let Some(on) = p.workers_dev {
         fields.push(format!(

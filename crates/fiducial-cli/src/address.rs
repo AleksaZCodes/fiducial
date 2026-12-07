@@ -1,9 +1,9 @@
-
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub mod cloudflare;
 pub mod policy;
 pub mod render;
 pub mod routes;
@@ -139,9 +139,7 @@ impl HostName {
                 && label.len() <= 63
                 && !label.starts_with('-')
                 && !label.ends_with('-')
-                && label
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-');
+                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
             if !ok {
                 return Err(format!("host `{text}` is not a valid host name"));
             }
@@ -205,6 +203,7 @@ pub enum Owner {
     Unowned(String),
     UnknownHost,
 }
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resolution {
     Unit(String),
@@ -404,6 +403,13 @@ impl Space {
             ));
         }
 
+        if !cfg.deploy.route.is_empty() {
+            problems.push(format!(
+                "[deploy] route = \"{}\" is superseded by [hosts] and [[mounts]], which say \
+                 where each app answers. Remove it.",
+                cfg.deploy.route
+            ));
+        }
         let space = Space {
             declared,
             hosts,
@@ -440,7 +446,11 @@ impl Space {
         self.hosts
             .iter()
             .find(|(_, h)| !h.wildcard && h.name == host)
-            .or_else(|| self.hosts.iter().find(|(_, h)| h.wildcard && h.matches(host)))
+            .or_else(|| {
+                self.hosts
+                    .iter()
+                    .find(|(_, h)| h.wildcard && h.matches(host))
+            })
             .map(|(id, _)| id.as_str())
     }
     pub fn owner(&self, host: &str, path: &str) -> Owner {
@@ -463,6 +473,7 @@ impl Space {
             .unwrap_or_else(|| Owner::Unowned(host_id.to_string()))
     }
 
+    #[cfg(test)]
     pub fn resolve(&self, host: &str, path: &str) -> Resolution {
         match self.owner(host, path) {
             Owner::Mount(i) => Resolution::Unit(self.mounts[i].unit.clone()),
@@ -484,7 +495,11 @@ impl Space {
             })
             .map(|(j, _)| j)
             .collect();
-        v.sort_by(|x, y| self.mounts[*y].pattern.specificity(&self.mounts[*x].pattern));
+        v.sort_by(|x, y| {
+            self.mounts[*y]
+                .pattern
+                .specificity(&self.mounts[*x].pattern)
+        });
         v
     }
     pub fn table(&self) -> String {
@@ -501,7 +516,13 @@ impl Space {
             let shadows: Vec<String> = self
                 .shadowed_by(i)
                 .into_iter()
-                .map(|j| format!("{} ({})", self.mounts[j].pattern.render(), self.mounts[j].unit))
+                .map(|j| {
+                    format!(
+                        "{} ({})",
+                        self.mounts[j].pattern.render(),
+                        self.mounts[j].unit
+                    )
+                })
                 .collect();
             let note = if shadows.is_empty() {
                 String::new()
@@ -548,7 +569,14 @@ fn list<'a>(it: impl Iterator<Item = &'a String>) -> String {
 }
 
 pub fn security_framework(out: &str, format: &str) -> &'static str {
-    match (format, out.split('/').skip(2).collect::<Vec<_>>().join("/").as_str()) {
+    match (
+        format,
+        out.split('/')
+            .skip(2)
+            .collect::<Vec<_>>()
+            .join("/")
+            .as_str(),
+    ) {
         ("headers-file", _) => "astro",
         ("ts-objects", _) => "next",
         ("ts-pairs", "app/security.generated.ts") => "react-router",
@@ -557,7 +585,14 @@ pub fn security_framework(out: &str, format: &str) -> &'static str {
 }
 
 pub fn expand_pipeline(root: &std::path::Path, cfg: &Config, p: &mut crate::pipeline::Pipeline) {
-    if !Space::is_declared(cfg) || p.executor != "fid-security" {
+    if !Space::is_declared(cfg) {
+        return;
+    }
+    if p.executor == "fid-deploy" {
+        p.outputs = crate::commands::derive::unit_deploy_outputs(root, cfg);
+        return;
+    }
+    if p.executor != "fid-security" {
         return;
     }
     let (space, _) = Space::from_config(cfg);
@@ -717,7 +752,10 @@ app = "spaces"
             let s = space(&body(a, b));
             let want = if a == "/to/*/x" { "u2" } else { "u1" };
             assert_eq!(who(&s, "x.test", "/to/y/x"), want, "{a} {b}");
-            assert_eq!(who(&s, "x.test", "/to/z/x"), if a == "/to/*/x" { "u1" } else { "u2" });
+            assert_eq!(
+                who(&s, "x.test", "/to/z/x"),
+                if a == "/to/*/x" { "u1" } else { "u2" }
+            );
             assert_eq!(who(&s, "x.test", "/to"), "u3");
         }
         let s = space(&body("/to/*", "/to/that/those/*"));
@@ -730,22 +768,26 @@ app = "spaces"
     fn the_table_says_which_mounts_shadow_which() {
         let t = space(SPLIT).table();
         assert!(t.contains("from.aleksa.works"), "{t}");
-        assert!(t.contains("from.aleksa.works is a literal host: it shadows *.aleksa.works"), "{t}");
+        assert!(
+            t.contains("from.aleksa.works is a literal host: it shadows *.aleksa.works"),
+            "{t}"
+        );
         assert!(t.contains("(provisioned)"), "{t}");
     }
 
     #[test]
     fn invariant_1_identical_mounts_and_unmounted_hosts_are_errors() {
-        let dup = format!(
-            "{SPLIT}[[mounts]]\nhost = \"gifts\"\npath = \"/to/\"\napp = \"web\"\n"
-        );
+        let dup = format!("{SPLIT}[[mounts]]\nhost = \"gifts\"\npath = \"/to/\"\napp = \"web\"\n");
         let p = problems_of(&dup);
         assert!(
             p.contains("from.aleksa.works /to is owned by both `gift-engine` and `web`"),
             "{p}"
         );
         let bare = problems_of("[hosts]\nmain = \"a.test\"\nother = \"b.test\"\n[apps.web]\n[[mounts]]\nhost=\"main\"\npath=\"/\"\napp=\"web\"\n");
-        assert!(bare.contains("[hosts] other = \"b.test\" has no mount"), "{bare}");
+        assert!(
+            bare.contains("[hosts] other = \"b.test\" has no mount"),
+            "{bare}"
+        );
     }
 
     #[test]
@@ -764,7 +806,10 @@ app = "spaces"
             "[apps.gift-engine]",
             "[apps.gift-engine]\nprovisions_hosts = true",
         ));
-        assert!(p.contains("`gift-engine` and `spaces` all set provisions_hosts"), "{p}");
+        assert!(
+            p.contains("`gift-engine` and `spaces` all set provisions_hosts"),
+            "{p}"
+        );
     }
 
     #[test]

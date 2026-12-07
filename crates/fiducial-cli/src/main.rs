@@ -349,6 +349,26 @@ SEE ALSO
         /// Print the resolved address ownership table: host, pattern, unit, and which mounts shadow which
         #[arg(long, default_value_t = false)]
         ownership: bool,
+        /// Print which app owns a URL (`from.example.com/to/alex`) and the mount that decides it
+        #[arg(long, value_name = "HOST/PATH")]
+        resolve: Option<String>,
+    },
+
+    /// Run every app of the declared address space together, behind the derived dispatcher
+    #[command(long_about = "\
+Run all of a product's apps together with wrangler's local multi-Worker support.
+
+A generated dispatcher is the primary Worker. It resolves each request with the
+same table and precedence as production and forwards it over service bindings to
+the app that owns it. Every declared host is served as <host>.localhost, so a
+URL routes locally the way it routes deployed.
+
+Run `fid derive` first and build each app's output; `--print` writes the
+dispatcher and shows the wrangler command without running it.")]
+    Dev {
+        /// Write the local dispatcher and print the wrangler command; run nothing
+        #[arg(long, default_value_t = false)]
+        print: bool,
     },
 
     /// Pull upstream template and package updates into this product
@@ -1019,12 +1039,14 @@ fn main() -> Result<()> {
             shape.as_deref(),
         ),
         Commands::Add { target } => commands::add::run(target),
+        Commands::Dev { print } => commands::dev::run(print),
         Commands::Capability { action } => commands::capability::run(action),
         Commands::Derive {
             check,
             pipeline,
             ownership,
-        } => commands::derive::run(check, pipeline, ownership),
+            resolve,
+        } => commands::derive::run(check, pipeline, ownership, resolve),
         Commands::Upgrade {
             dry_run,
             portfolio,

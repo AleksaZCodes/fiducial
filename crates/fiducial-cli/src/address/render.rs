@@ -109,7 +109,10 @@ pub fn framework_dir(framework: &str) -> &'static str {
 
 pub fn module_path(space: &Space, unit: &str) -> String {
     let framework = &space.units[unit].framework;
-    format!("apps/{unit}/{}/address.generated.ts", framework_dir(framework))
+    format!(
+        "apps/{unit}/{}/address.generated.ts",
+        framework_dir(framework)
+    )
 }
 
 pub fn unit_module(space: &Space, unit: &str) -> String {
@@ -132,7 +135,10 @@ pub fn unit_module(space: &Space, unit: &str) -> String {
     s.push_str(&format!("\nexport const unit = {};\n", q(unit)));
     let mut shown_hosts = own_hosts.clone();
     shown_hosts.sort();
-    s.push_str(&format!("\nexport const hosts: readonly string[] = {};\n", list(&shown_hosts)));
+    s.push_str(&format!(
+        "\nexport const hosts: readonly string[] = {};\n",
+        list(&shown_hosts)
+    ));
     s.push_str("\nexport const mounts: readonly Mount[] = [\n");
     s.push_str(&mount_rows(space, |m| m.unit == unit));
     s.push_str("];\n\nexport const reserved: readonly Mount[] = [\n");
@@ -243,9 +249,23 @@ app = "spaces"
             "customer.example",
         ];
         let paths = [
-            "/", "/to", "/to/", "/to/alex", "/to/alex/card", "/to/alex/card/x", "/to/alex/other",
-            "/to/that/those/z", "/to/that/card", "/to/that/those", "/to/y/card", "/other",
-            "/to/%2e%2e/admin", "/to//a/./b", "/to/../to/x/card", "/a?b=/to", "/to/x/card#f",
+            "/",
+            "/to",
+            "/to/",
+            "/to/alex",
+            "/to/alex/card",
+            "/to/alex/card/x",
+            "/to/alex/other",
+            "/to/that/those/z",
+            "/to/that/card",
+            "/to/that/those",
+            "/to/y/card",
+            "/other",
+            "/to/%2e%2e/admin",
+            "/to//a/./b",
+            "/to/../to/x/card",
+            "/a?b=/to",
+            "/to/x/card#f",
         ];
         let mut script = String::from("const out = [];\n");
         for u in space.units.keys() {
@@ -268,12 +288,19 @@ app = "spaces"
             .current_dir(dir.path())
             .output()
             .expect("node runs the derived TypeScript");
-        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
         let rows: Vec<(String, String, String, Option<String>)> =
             serde_json::from_slice(&ran.stdout).unwrap();
         let mut checked = 0;
         for (unit, host, path, got) in rows {
-            let own = space.hosts_of(&unit).iter().any(|h| h.matches(&host.to_ascii_lowercase().split(':').next().unwrap_or("").to_string()));
+            let own = space
+                .hosts_of(&unit)
+                .iter()
+                .any(|h| h.matches(host.to_ascii_lowercase().split(':').next().unwrap_or("")));
             let provisioner = space.provisioner().map(|p| p.id.clone());
             if !own && provisioner.as_deref() != Some(unit.as_str()) {
                 continue;
@@ -297,7 +324,9 @@ app = "spaces"
         let (space, _) = Space::from_config(&cfg);
         let gift = unit_module(&space, "gift");
         assert!(gift.contains("{ host: \"from.aleksa.works\", path: \"/to\", unit: \"gift\" }"));
-        assert!(gift.contains("{ host: \"from.aleksa.works\", path: \"/to/*/card\", unit: \"card\" }"));
+        assert!(
+            gift.contains("{ host: \"from.aleksa.works\", path: \"/to/*/card\", unit: \"card\" }")
+        );
         assert!(!gift.contains("unit: \"web\""));
         assert!(unit_module(&space, "spaces").contains("provisionsHosts = true"));
         assert_eq!(
