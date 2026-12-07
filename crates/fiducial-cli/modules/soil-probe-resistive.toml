@@ -1,0 +1,17 @@
+# Resistive soil probe (two exposed electrodes) with its comparator board.
+# Direct current through wet soil plates the electrodes away, so the board
+# should be powered only while a reading is taken: wire VCC through a switched
+# supply (a GPIO) rather than a permanent rail.
+# No price: no vendor page has been read for this entry yet.
+id     = "soil-probe-resistive"
+name   = "Resistive soil moisture probe"
+kind   = "sensor"
+protocol = "analog"
+supply = 3.3
+source = "Resistive soil moisture sensor (YL-69 / FC-28 class) product page"
+
+[pins]
+VCC = { roles = ["power", "switched-supply"] }
+GND = { roles = ["ground"] }
+AOUT = { roles = ["analog-out"] }
+DOUT = { roles = ["digital-out"] }

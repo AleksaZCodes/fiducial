@@ -1,0 +1,15 @@
+# DHT22 / AM2302 temperature and humidity sensor on a 3-pin breakout with the
+# pull-up fitted. One data line with its own timing protocol (not 1-Wire).
+# Supply 3.3–5.5 V; the data line swings to the supply.
+# No price: no vendor page has been read for this entry yet.
+id     = "dht22-module"
+name   = "DHT22 (AM2302) module"
+kind   = "sensor"
+protocol = "dht"
+supply = 3.3
+source = "AM2302 / DHT22 datasheet (Aosong) and the breakout's product page"
+
+[pins]
+VCC = { roles = ["power"] }
+DATA = { roles = ["dht"] }
+GND = { roles = ["ground"] }
