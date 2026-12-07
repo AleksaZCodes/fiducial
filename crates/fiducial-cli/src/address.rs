@@ -23,17 +23,43 @@ pub enum Seg {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Pattern(pub Vec<Seg>);
+fn decode_path(path: &str) -> String {
+    let chars: Vec<char> = path.chars().collect();
+    let mut out = String::with_capacity(path.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '%' && i + 2 < chars.len() {
+            let pair = chars[i + 1].to_digit(16).zip(chars[i + 2].to_digit(16));
+            if let Some((hi, lo)) = pair {
+                let c = (hi * 16 + lo) as u8 as char;
+                if c == '/' || c == '\\' {
+                    out.push('/');
+                    i += 3;
+                    continue;
+                }
+                if c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '~') {
+                    out.push(c);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(if chars[i] == '\\' { '/' } else { chars[i] });
+        i += 1;
+    }
+    out
+}
+
 pub fn normalize_path(path: &str) -> Vec<String> {
     let path = path.split(['?', '#']).next().unwrap_or("");
     let mut out: Vec<String> = Vec::new();
-    for raw in path.split('/') {
-        let seg = raw.replace("%2e", ".").replace("%2E", ".");
-        match seg.as_str() {
+    for seg in decode_path(path).split('/') {
+        match seg {
             "" | "." => {}
             ".." => {
                 out.pop();
             }
-            _ => out.push(seg),
+            _ => out.push(seg.to_string()),
         }
     }
     out
@@ -458,6 +484,15 @@ impl Space {
             return Owner::Mount(0);
         }
         let Some(host_id) = self.host_for(host) else {
+            let bare = host.to_ascii_lowercase();
+            let bare = bare.split(':').next().unwrap_or("").trim_end_matches('.');
+            let under = self
+                .hosts
+                .iter()
+                .find(|(_, h)| bare == h.base || bare.ends_with(&format!(".{}", h.base)));
+            if let Some((id, _)) = under {
+                return Owner::Unowned(id.clone());
+            }
             return match self.provisioner() {
                 Some(u) => Owner::Provisioned(u.id.clone()),
                 None => Owner::UnknownHost,
@@ -702,7 +737,24 @@ app = "spaces"
         assert_eq!(who(&s, "from.aleksa.works", "/"), "404");
         assert_eq!(who(&s, "alex.aleksa.works", "/x"), "spaces");
         assert_eq!(who(&s, "customer.example", "/x"), "spaces");
-        assert_eq!(who(&s, "a.b.aleksa.works", "/x"), "spaces");
+        assert_eq!(who(&s, "a.b.aleksa.works", "/x"), "404");
+        assert_eq!(who(&s, "x.from.aleksa.works", "/to"), "404");
+    }
+
+    #[test]
+    fn encoded_dots_slashes_and_letters_normalize_like_their_plain_forms() {
+        let plain = vec!["to".to_string(), "x".to_string(), "card".to_string()];
+        for p in [
+            "/t%6f/x/card",
+            "/to%2fx%2Fcard",
+            "/to\\x\\card",
+            "/to/%2e/x/card",
+            "/to/y/%2E%2e/x/card",
+        ] {
+            assert_eq!(normalize_path(p), plain, "{p}");
+        }
+        assert_eq!(normalize_path("/a/%252e%252e"), ["a", "%252e%252e"]);
+        assert_eq!(normalize_path("/caf%c3%a9"), ["caf%c3%a9"]);
     }
 
     #[test]

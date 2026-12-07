@@ -4260,7 +4260,7 @@ hash = "b120ba64c3a80b867357f503ad8e4635a29734a34cf6dae91ebb8c11b357ffb4"
 [artifacts."apps/card/src/generated/address.generated.ts"]
 pipeline = "address"
 source_version = "0.44.1"
-hash = "337406ad3beba4776c6176c6d69779d92f3c7e3289f7e30a10a6b34fd4f3c597"
+hash = "9e096c34915adabc03c739222c73a7f1bbbd344cfb2ccc53d33434f093e404f7"
 
 [artifacts."apps/card/worker.generated.ts"]
 pipeline = "deploy"
@@ -4285,7 +4285,7 @@ hash = "b120ba64c3a80b867357f503ad8e4635a29734a34cf6dae91ebb8c11b357ffb4"
 [artifacts."apps/gift/src/generated/address.generated.ts"]
 pipeline = "address"
 source_version = "0.44.1"
-hash = "f8acd77c13d7f791e5a40d1ff490075f21e3d2455471b228fe83772e7e1963b0"
+hash = "e20f8611d148f4d7c9a183ce9d7fe493ad7b6372a138ad6450f55ce1a0a2777b"
 
 [artifacts."apps/gift/worker.generated.ts"]
 pipeline = "deploy"
@@ -4310,7 +4310,7 @@ hash = "b120ba64c3a80b867357f503ad8e4635a29734a34cf6dae91ebb8c11b357ffb4"
 [artifacts."apps/spaces/src/generated/address.generated.ts"]
 pipeline = "address"
 source_version = "0.44.1"
-hash = "a5fb60ee4a8081981a25e907b5e0417b2cdcbc975f8783b38719a7f0e2f8b1bc"
+hash = "49fb3ad3930d470261be5a558a8956c7008c4335799dffb75143b64ef9541fc8"
 
 [artifacts."apps/spaces/wrangler.jsonc"]
 pipeline = "deploy"
@@ -4330,7 +4330,7 @@ hash = "b120ba64c3a80b867357f503ad8e4635a29734a34cf6dae91ebb8c11b357ffb4"
 [artifacts."apps/thanks/src/generated/address.generated.ts"]
 pipeline = "address"
 source_version = "0.44.1"
-hash = "8ff5ab8299ae55a5c17b53e13db8a548c5fe0a0a40a20469ccab3d7599fc4e1a"
+hash = "e0be9ca95f4b39b6f2a67dc21b3c1c952de8bde51dcbd2224fd3e24e0c3cb4b3"
 
 [artifacts."apps/thanks/worker.generated.ts"]
 pipeline = "deploy"
@@ -4355,7 +4355,7 @@ hash = "b120ba64c3a80b867357f503ad8e4635a29734a34cf6dae91ebb8c11b357ffb4"
 [artifacts."apps/web/src/generated/address.generated.ts"]
 pipeline = "address"
 source_version = "0.44.1"
-hash = "0437631a35bf9fc32b9fff6add895a217bbe5e032ad0b5b241c8e905e1adec1f"
+hash = "b6d6a01c4d0d078425ff7e399588789135be0f6f532c41b9e82144f68bca89b8"
 
 [artifacts."apps/web/wrangler.jsonc"]
 pipeline = "deploy"
@@ -4365,7 +4365,7 @@ hash = "8fd920ef375ba4f0565d0e657326e05916bbc9de84e010c280e5ad45971d4890"
 [artifacts."deploy/dispatch/src/index.ts"]
 pipeline = "deploy"
 source_version = "0.44.1"
-hash = "2b1319e9bee90c757e41569c75ee1966386d7d18e27a6688bb0886318841895f"
+hash = "dc1d21b79c36247691b021122dfab690f8314f7f4344cc5d9b60ca6263c505f2"
 
 [artifacts."deploy/dispatch/wrangler.jsonc"]
 pipeline = "deploy"

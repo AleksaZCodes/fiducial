@@ -49,7 +49,7 @@ fn the_validator_refuses_every_declared_domain_and_what_is_not_a_hostname() {
     let root = example(tmp.path());
     let dir = root.join("apps/spaces/src/generated");
     let script = r#"
-import { provisionable, runtimeOriginAllowed } from "./address.generated.ts";
+import { provisionable, runtimeOriginAllowed, ownerOf } from "./address.generated.ts";
 const names = [
   "customer.example", "shop.customer.example", "xn--bcher-kva.example", "a-b.example",
   "aleksa.works", "from.aleksa.works", "alex.aleksa.works", "deep.alex.aleksa.works",
@@ -64,6 +64,7 @@ const origins = [
   "https://alex.aleksa.works", "not a url",
 ];
 console.log(JSON.stringify({
+  owners: [["alex.aleksa.works", ownerOf("alex.aleksa.works", "/")], ["a.b.aleksa.works", ownerOf("a.b.aleksa.works", "/")], ["x.from.aleksa.works", ownerOf("x.from.aleksa.works", "/")], ["customer.example", ownerOf("customer.example", "/")]],
   names: names.map((n) => [n, provisionable(n)]),
   origins: origins.map((o) => [o, runtimeOriginAllowed(o, registered)]),
 }));
@@ -159,4 +160,17 @@ fn without_a_zone_the_customer_hostnames_have_nowhere_to_live() {
     let t = text(&out);
     assert!(!out.status.success(), "{t}");
     assert!(t.contains("zones has no zone for host"), "{t}");
+}
+
+#[test]
+fn a_comment_that_mentions_the_validator_does_not_count_as_calling_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = example(tmp.path());
+    std::fs::write(
+        root.join("apps/spaces/src/lib/hostnames.ts"),
+        "// provisionable(hostname) goes here\nexport const todo = true;\n",
+    )
+    .unwrap();
+    let out = run(&root, &["derive", "--check"]);
+    assert!(!out.status.success(), "{}", text(&out));
 }

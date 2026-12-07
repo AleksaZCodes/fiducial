@@ -8,10 +8,17 @@ export type Table = {
   readonly provisioned?: string | null;
 };
 
+function decodePath(path: string): string {
+  return path.replace(/\\/g, "/").replace(/%([0-9a-f]{2})/gi, (m, h) => {
+    const c = String.fromCharCode(parseInt(h, 16));
+    if (c === "/" || c === "\\") return "/";
+    return /[A-Za-z0-9._~-]/.test(c) ? c : m;
+  });
+}
+
 export function normalizePath(path: string): string[] {
   const out: string[] = [];
-  for (const raw of path.split(/[?#]/)[0].split("/")) {
-    const seg = raw.replace(/%2e/gi, ".");
+  for (const seg of decodePath(path.split(/[?#]/)[0]).split("/")) {
     if (seg === "" || seg === ".") continue;
     if (seg === "..") out.pop();
     else out.push(seg);
@@ -52,7 +59,14 @@ function compare(a: readonly string[], b: readonly string[]): number {
 
 export function resolve(table: Table, host: string, path: string): string | null {
   const known = hostOf(table.hosts, host);
-  if (known === null) return table.provisioned ?? null;
+  if (known === null) {
+    const h = host.toLowerCase().split(":")[0].replace(/\.$/, "");
+    const inside = table.hosts.some((x) => {
+      const base = x.startsWith("*.") ? x.slice(2) : x;
+      return h === base || h.endsWith("." + base);
+    });
+    return inside ? null : table.provisioned ?? null;
+  }
   const segs = normalizePath(path);
   let best: { pattern: string[]; unit: string } | null = null;
   for (const m of table.mounts) {
@@ -261,6 +275,7 @@ app = "spaces"
             "FROM.aleksa.works:8787",
             "alex.aleksa.works",
             "a.b.aleksa.works",
+            "x.from.aleksa.works",
             "customer.example",
         ];
         let paths = [
@@ -281,6 +296,12 @@ app = "spaces"
             "/to/../to/x/card",
             "/a?b=/to",
             "/to/x/card#f",
+            "/t%6f/x/card",
+            "/to%2fx%2fcard",
+            "/to\\x\\card",
+            "/to/%252e%252e/admin",
+            "/to/x%2Fcard",
+            "/caf%c3%a9",
         ];
         let mut script = String::from("const out = [];\n");
         for u in space.units.keys() {

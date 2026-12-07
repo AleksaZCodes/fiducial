@@ -97,7 +97,12 @@ pub fn calls_validator(root: &Path, unit: &str) -> bool {
                 && [".ts", ".tsx", ".js", ".mjs", ".astro", ".svelte"]
                     .iter()
                     .any(|x| name.ends_with(x))
-                && std::fs::read_to_string(&path).is_ok_and(|t| t.contains("provisionable("))
+                && std::fs::read_to_string(&path).is_ok_and(|t| {
+                    t.lines().any(|l| {
+                        let l = l.trim_start();
+                        !l.starts_with("//") && !l.starts_with('*') && l.contains("provisionable(")
+                    })
+                })
             {
                 return true;
             }

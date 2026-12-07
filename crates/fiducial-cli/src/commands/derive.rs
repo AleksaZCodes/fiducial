@@ -61,13 +61,7 @@ fn print_resolution(root: &Path, url: &str) -> Result<()> {
     match space.owner(host, &path) {
         Owner::Mount(i) => {
             let m = &space.mounts[i];
-            println!(
-                "{} — {} {} → {}",
-                m.unit,
-                m.host.name,
-                m.pattern.render(),
-                m.unit
-            );
+            println!("{} ← {} {}", m.unit, m.host.name, m.pattern.render());
         }
         Owner::Provisioned(u) => println!("{u} — a provisioned host, every path"),
         Owner::Unowned(h) => println!("404 — no mount on {h} covers {path}"),
