@@ -4023,13 +4023,20 @@ fn render_analytics_retention_ts(config: &crate::config::Config) -> String {
          \n\
          export const ANALYTICS_RETENTION_DAYS = {days};\n\
          \n\
-         export async function cleanupAnalyticsEvents(db: D1Database): Promise<number> {{\n\
+         /** The part of a D1 binding analytics uses; a `D1Database` satisfies it. */\n\
+         export interface AnalyticsDb {{\n\
+         \u{20}\u{20}prepare(query: string): {{\n\
+         \u{20}\u{20}\u{20}\u{20}bind(...values: unknown[]): {{ run(): Promise<{{ meta: {{ changes?: number }} }}> }};\n\
+         \u{20}\u{20}}};\n\
+         }}\n\
+         \n\
+         export async function cleanupAnalyticsEvents(db: AnalyticsDb): Promise<number> {{\n\
          \u{20}\u{20}const cutoff = Date.now() - ANALYTICS_RETENTION_DAYS * 24 * 60 * 60 * 1000;\n\
          \u{20}\u{20}const result = await db\n\
          \u{20}\u{20}\u{20}\u{20}.prepare(\"DELETE FROM analytics_events WHERE ts < ?\")\n\
          \u{20}\u{20}\u{20}\u{20}.bind(cutoff)\n\
          \u{20}\u{20}\u{20}\u{20}.run();\n\
-         \u{20}\u{20}return result.changes ?? 0;\n\
+         \u{20}\u{20}return result.meta.changes ?? 0;\n\
          }}\n",
         days = days,
     )

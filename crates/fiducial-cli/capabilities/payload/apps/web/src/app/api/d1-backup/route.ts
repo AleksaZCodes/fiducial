@@ -1,3 +1,4 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { type NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -9,14 +10,13 @@ interface WorkerEnv {
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const env = process.env as unknown as WorkerEnv;
+  // Bindings live on the Workers env; process.env only carries strings.
+  const env = getCloudflareContext().env as WorkerEnv;
 
+  // Fail closed: without BACKUP_TOKEN nobody may trigger a dump.
   const token = env.BACKUP_TOKEN;
-  if (token) {
-    const auth = req.headers.get("authorization") ?? "";
-    if (auth !== `Bearer ${token}`) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  if (!token || req.headers.get("authorization") !== `Bearer ${token}`) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   if (!env.DB) {

@@ -1,4 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import type { AnalyticsDb } from "@/generated/analytics-retention";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { type NextRequest, NextResponse } from "next/server";
 
 const MAX_BODY = 4096;
 
@@ -66,7 +68,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const hash = await visitorHash(env as { ANALYTICS_HMAC_SECRET?: string }, ip, ua);
 
   try {
-    const db = (req as unknown as { env?: { DB?: D1Database } }).env?.DB;
+    // Bindings live on the Workers env, not on the request or process.env.
+    const db = (getCloudflareContext().env as { DB?: AnalyticsDb }).DB;
     if (db) {
       await db
         .prepare(

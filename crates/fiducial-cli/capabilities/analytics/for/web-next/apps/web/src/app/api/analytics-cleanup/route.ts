@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
-import { cleanupAnalyticsEvents } from "../../../../generated/analytics-retention";
+import { type AnalyticsDb, cleanupAnalyticsEvents } from "@/generated/analytics-retention";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { type NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const secret = req.headers.get("x-cron-secret");
@@ -9,7 +10,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const db = (req as unknown as { env?: { DB?: D1Database } }).env?.DB;
+  // Bindings live on the Workers env, not on the request or process.env.
+  const db = (getCloudflareContext().env as { DB?: AnalyticsDb }).DB;
   if (!db) {
     return NextResponse.json({ deleted: 0, note: "no D1 binding" });
   }

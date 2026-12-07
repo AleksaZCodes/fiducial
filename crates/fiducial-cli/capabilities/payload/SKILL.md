@@ -192,8 +192,7 @@ POST https://<your-domain>/api/d1-backup
 Authorization: Bearer <BACKUP_TOKEN>
 ```
 
-If `BACKUP_TOKEN` is unset, the endpoint runs without auth (suitable for local
-testing; set it in production).
+If `BACKUP_TOKEN` is unset, the endpoint refuses every call: it fails closed.
 
 ---
 
