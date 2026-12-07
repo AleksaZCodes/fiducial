@@ -1,0 +1,25 @@
+# Raspberry Pi Pico — Raspberry Pi Pico Datasheet, "Pinout": GP0–GP22 are
+# general purpose, GP26–GP28 are ADC0–ADC2 (12-bit, 3.3 V), the USB port is the
+# RP2040's own, so the board is flashed over USB with no bridge. 3V3(OUT) is the
+# on-board regulator.
+id     = "raspberry-pi-pico"
+target = "rp2040"
+connection = "native-usb"
+name   = "Raspberry Pi Pico"
+kind   = "mcu"
+supply = 3.3
+source = "Raspberry Pi Pico Datasheet, Pinout; RP2040 Datasheet §4.9"
+
+[pins]
+GP0  = { gpio = 0,  roles = [] }
+GP1  = { gpio = 1,  roles = [] }
+GP2  = { gpio = 2,  roles = [] }
+GP3  = { gpio = 3,  roles = [] }
+GP4  = { gpio = 4,  roles = [] }
+GP5  = { gpio = 5,  roles = [] }
+GP26 = { gpio = 26, roles = ["adc"] }
+GP27 = { gpio = 27, roles = ["adc"] }
+GP28 = { gpio = 28, roles = ["adc"] }
+"3V3" = { roles = ["power"] }
+VSYS  = { roles = ["power"] }
+GND   = { roles = ["ground"] }

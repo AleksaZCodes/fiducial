@@ -56,6 +56,10 @@ pub fn run() -> Result<()> {
         check_apps(cfg, &mut issues, &mut ok);
         check_address(cfg, &mut issues, &mut ok);
         check_analytics(cfg, &mut issues, &mut ok);
+        if let Some((good, missing)) = crate::commands::build::doctor(&root) {
+            ok.extend(good);
+            warnings.extend(missing);
+        }
     }
 
     // ── 8. Hardcoded user-visible strings ─────────────────────────────────
