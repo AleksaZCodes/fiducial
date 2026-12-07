@@ -1,7 +1,8 @@
 {
   "name": "@fiducial/wasm-bridge",
   "version": "0.1.0",
-  "description": "Generated TypeScript types for the fiducial WASM boundary.",
+  "private": true,
+  "description": "Generated TypeScript types for the fiducial WASM boundary \u2014 internal, not published.",
   "license": "MIT",
   "repository": {
     "type": "git",
