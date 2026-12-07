@@ -1,0 +1,14 @@
+# Resistive voltage divider, two equal resistors: the output is half the input.
+# Takes a 5 V analog output (an MQ-135) down to 2.5 V for a 3.1 V ADC. The
+# input source sees the two resistors in series, so use 10 kΩ + 10 kΩ or more.
+# No price: no vendor page has been read for this entry yet.
+id     = "divider-half"
+name   = "Voltage divider, 1/2"
+kind   = "divider"
+ratio  = 0.5
+source = "Two equal resistors in series: Vout = Vin × R2 / (R1 + R2)"
+
+[pins]
+IN  = { roles = ["divider-in"] }
+OUT = { roles = ["divider-out"] }
+GND = { roles = ["ground"] }

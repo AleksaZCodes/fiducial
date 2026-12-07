@@ -10,6 +10,7 @@ name   = "Conductive level probe"
 kind   = "sensor"
 protocol = "analog"
 supply = 3.3
+draw_ma = 3         # at most 8 electrodes, each pulled down by 10 kΩ: 8 × 3.3 V / 10 kΩ ≈ 2.6 mA
 source = "Conductive liquid-level probe; the circuit is the datasheet-free one described above"
 
 [parameters]
@@ -18,4 +19,4 @@ electrodes = { default = 3, min = 1, max = 8 }
 [pins]
 COMMON = { roles = ["power", "switched-supply"] }
 GND = { roles = ["ground"] }
-"LEVEL{n}" = { roles = ["analog-out", "needs-pull-down"], repeat = "electrodes" }
+"LEVEL{n}" = { roles = ["analog-out", "needs-pull-down"], output_v = { min = 0.0, max = 3.3 }, repeat = "electrodes" }

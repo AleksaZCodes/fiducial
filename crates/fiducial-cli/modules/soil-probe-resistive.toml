@@ -8,10 +8,11 @@ name   = "Resistive soil moisture probe"
 kind   = "sensor"
 protocol = "analog"
 supply = 3.3
+draw_ma = 35        # operating current in the FC-28 / YL-69 listing
 source = "Resistive soil moisture sensor (YL-69 / FC-28 class) product page"
 
 [pins]
 VCC = { roles = ["power", "switched-supply"] }
 GND = { roles = ["ground"] }
-AOUT = { roles = ["analog-out"] }
+AOUT = { roles = ["analog-out"], output_v = { min = 0.0, max = 3.3 } }
 DOUT = { roles = ["digital-out"] }

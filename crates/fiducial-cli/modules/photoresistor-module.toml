@@ -11,5 +11,5 @@ source = "LDR breakout product page (GL5528-class photoresistor datasheet)"
 [pins]
 VCC = { roles = ["power"] }
 GND = { roles = ["ground"] }
-AOUT = { roles = ["analog-out"] }
+AOUT = { roles = ["analog-out"], output_v = { min = 0.0, max = 3.3 } }
 DOUT = { roles = ["digital-out"] }
