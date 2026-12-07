@@ -163,7 +163,7 @@ fn run_derive(
                     match std::fs::read(&abs) {
                         Ok(content) => {
                             lock.record_artifact(out, &content, &pipeline.name, version);
-                            for app in &mirrors {
+                            for app in mirrors.iter().filter(|_| mirrors_apply(pipeline, root)) {
                                 let Some(copy) = crate::apps::mirror_path(out, &web_framework, app)
                                 else {
                                     continue;
@@ -222,6 +222,46 @@ fn named_apps(root: &Path) -> (String, Vec<crate::apps::Mirror>) {
         ),
         Err(_) => (String::new(), Vec::new()),
     }
+}
+
+fn mirrors_apply(pipeline: &Pipeline, root: &Path) -> bool {
+    match pipeline.executor.as_str() {
+        "fid-address" => false,
+        "fid-security" => !Config::load(&root.join(CONFIG_FILE))
+            .is_ok_and(|c| crate::address::Space::is_declared(&c)),
+        _ => true,
+    }
+}
+
+fn address_route_issues(root: &Path) -> Vec<String> {
+    let Ok(config) = Config::load(&root.join(CONFIG_FILE)) else {
+        return Vec::new();
+    };
+    if !crate::address::Space::is_declared(&config) {
+        return Vec::new();
+    }
+    let (space, _) = crate::address::Space::load(root, &config);
+    let mut issues = Vec::new();
+    for (id, unit) in &space.units {
+        match crate::address::routes::enumerate(root, id, &unit.framework) {
+            Some(routes) => issues.extend(
+                space
+                    .route_conflicts(id, &routes)
+                    .into_iter()
+                    .map(|c| format!("  {c}")),
+            ),
+            None => println!(
+                "  note: the routes of `{id}` ({}) cannot be enumerated here; only its runtime \
+                 reserved patterns guard them",
+                if unit.framework.is_empty() {
+                    "unknown framework"
+                } else {
+                    &unit.framework
+                }
+            ),
+        }
+    }
+    issues
 }
 
 fn write_mirror(root: &Path, rel: &str, content: &[u8]) -> std::io::Result<()> {
@@ -293,7 +333,14 @@ fn executor_inputs(pipeline: &Pipeline, root: &Path) -> Vec<String> {
         }
         "fid-legal" => cfg(&["legal", "brand", "i18n"]),
         "fid-deploy" => cfg(&["deploy", "adapters", "product.name"]),
-        "fid-security" => cfg(&["security"]),
+        "fid-security" => {
+            let mut v = cfg(&["security"]);
+            if config().is_some_and(|c| crate::address::Space::is_declared(&c)) {
+                v.extend(cfg(&["hosts", "mounts", "apps"]));
+            }
+            v
+        }
+        "fid-address" => cfg(&["hosts", "mounts", "apps"]),
         "fid-identity" => cfg(&["identity", "adapters"]),
         "fid-compose" => {
             let mut v = cfg(&["deploy", "adapters", "product.name"]);
@@ -912,6 +959,7 @@ fn run_check(pipelines: &[&Pipeline], lock: &Lock, root: &Path) -> Result<()> {
                 std::iter::once(o.clone()).chain(
                     mirrors
                         .iter()
+                        .filter(|_| mirrors_apply(pipeline, root))
                         .filter_map(|app| crate::apps::mirror_path(o, &web_framework, app))
                         .collect::<Vec<_>>(),
                 )
@@ -954,6 +1002,7 @@ fn run_check(pipelines: &[&Pipeline], lock: &Lock, root: &Path) -> Result<()> {
         lock.templates.contains_key(".github/workflows/ci.yml"),
     ));
     issues.extend(crate::shadow::copies(root, pipelines));
+    issues.extend(address_route_issues(root));
 
     if issues.is_empty() {
         println!("✦ fid derive --check — all artifacts fresh");
@@ -3116,6 +3165,22 @@ fn run_fid_security(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
             Format::NAMES
         );
     };
+    if crate::address::Space::is_declared(&config) {
+        let (space, _) = crate::address::Space::load(working_dir, &config);
+        for out in &pipeline.outputs {
+            let unit = out.split('/').nth(1).unwrap_or_default();
+            if !space.units.contains_key(unit) {
+                bail!("fid-security: `{out}` is not inside a declared app");
+            }
+            let policy = space.policy(unit);
+            write_output(
+                working_dir,
+                out,
+                &crate::security::render_for(format, config.security.hsts_preload, Some(&policy)),
+            )?;
+        }
+        return Ok(());
+    }
     let [out] = pipeline.outputs.as_slice() else {
         bail!(
             "fid-security: expected exactly one output (the file the headers go in), got {}",
@@ -3127,6 +3192,26 @@ fn run_fid_security(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
         out,
         &render(format, config.security.hsts_preload),
     )
+}
+
+fn run_fid_address(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
+    let config = Config::load(&working_dir.join(crate::config::CONFIG_FILE))
+        .context("fid-address needs fiducial.toml")?;
+    let (space, problems) = crate::address::Space::load(working_dir, &config);
+    if !problems.is_empty() {
+        bail!("fid-address: {}", problems.join("; "));
+    }
+    for unit in space.units.keys() {
+        let out = crate::address::render::module_path(&space, unit);
+        if pipeline.outputs.contains(&out) {
+            write_output(
+                working_dir,
+                &out,
+                &crate::address::render::unit_module(&space, unit),
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// `deploy = "compose"`: the services, the proxy and the broker, derived from
@@ -3459,6 +3544,7 @@ fn run_pipeline_command(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
             "fid-thesis" => return run_fid_thesis(pipeline, working_dir),
             "fid-deploy" => return run_fid_deploy(pipeline, working_dir),
             "fid-security" => return run_fid_security(pipeline, working_dir),
+            "fid-address" => return run_fid_address(pipeline, working_dir),
             "fid-compose" => return run_fid_compose(pipeline, working_dir),
             "fid-identity" => return run_fid_identity(pipeline, working_dir),
             "fid-adapters" => return run_fid_adapters(pipeline, working_dir),

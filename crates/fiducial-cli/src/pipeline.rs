@@ -101,10 +101,16 @@ pub fn discover(root: &Path, config: &Config) -> Result<Vec<Pipeline>> {
                 .with_context(|| format!("reading {}", path.display()))?;
             let p: Pipeline =
                 toml::from_str(&raw).with_context(|| format!("parsing {}", path.display()))?;
+            let mut p = p;
+            crate::address::expand_pipeline(root, config, &mut p);
             if !pipelines.iter().any(|e: &Pipeline| e.name == p.name) {
                 pipelines.push(p);
             }
         }
+    }
+
+    if let Some(p) = crate::address::builtin_pipeline(root, config) {
+        pipelines.push(p);
     }
 
     Ok(pipelines)

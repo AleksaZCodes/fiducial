@@ -4,6 +4,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub mod policy;
+pub mod render;
+pub mod routes;
+
 use crate::config::Config;
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -400,17 +404,30 @@ impl Space {
             ));
         }
 
+        let space = Space {
+            declared,
+            hosts,
+            units,
+            mounts,
+        };
+        if problems.is_empty() {
+            if let Err(e) = space.cookie_domain() {
+                problems.extend(e);
+            }
+        }
         problems.sort();
         problems.dedup();
-        (
-            Space {
-                declared,
-                hosts,
-                units,
-                mounts,
-            },
-            problems,
-        )
+        (space, problems)
+    }
+
+    pub fn load(root: &std::path::Path, cfg: &Config) -> (Space, Vec<String>) {
+        let (mut space, problems) = Space::from_config(cfg);
+        for (id, u) in space.units.iter_mut() {
+            if u.framework.is_empty() {
+                u.framework = crate::apps::framework_of(root, cfg, id);
+            }
+        }
+        (space, problems)
     }
 
     pub fn provisioner(&self) -> Option<&Unit> {
@@ -528,6 +545,56 @@ fn list<'a>(it: impl Iterator<Item = &'a String>) -> String {
     } else {
         v.join(", ")
     }
+}
+
+pub fn security_framework(out: &str, format: &str) -> &'static str {
+    match (format, out.split('/').skip(2).collect::<Vec<_>>().join("/").as_str()) {
+        ("headers-file", _) => "astro",
+        ("ts-objects", _) => "next",
+        ("ts-pairs", "app/security.generated.ts") => "react-router",
+        _ => "tanstack-start",
+    }
+}
+
+pub fn expand_pipeline(root: &std::path::Path, cfg: &Config, p: &mut crate::pipeline::Pipeline) {
+    if !Space::is_declared(cfg) || p.executor != "fid-security" {
+        return;
+    }
+    let (space, _) = Space::from_config(cfg);
+    let Some(out) = p.outputs.first().cloned() else {
+        return;
+    };
+    let format = p.args.first().cloned().unwrap_or_default();
+    let want = security_framework(&out, &format);
+    let rest = out.strip_prefix("apps/web/").unwrap_or(&out).to_string();
+    p.outputs = space
+        .units
+        .keys()
+        .filter(|u| {
+            let fw = crate::apps::framework_of(root, cfg, u);
+            fw == want
+        })
+        .map(|u| format!("apps/{u}/{rest}"))
+        .collect();
+}
+
+pub fn builtin_pipeline(root: &std::path::Path, cfg: &Config) -> Option<crate::pipeline::Pipeline> {
+    if !Space::is_declared(cfg) {
+        return None;
+    }
+    let (space, _) = Space::load(root, cfg);
+    Some(crate::pipeline::Pipeline {
+        name: "address".into(),
+        executor: "fid-address".into(),
+        args: Vec::new(),
+        outputs: space
+            .units
+            .keys()
+            .map(|u| render::module_path(&space, u))
+            .collect(),
+        working_dir: None,
+        inputs: Vec::new(),
+    })
 }
 
 pub fn problems(cfg: &Config) -> Vec<String> {
