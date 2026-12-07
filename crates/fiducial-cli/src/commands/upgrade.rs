@@ -764,6 +764,11 @@ fn merge_one_template(
         Some(r) => r.clone(),
         None => return Ok(None),
     };
+    // Replaced by a capability this binary does not ship: nothing upstream
+    // here to merge, and merging the replaced template would undo it.
+    if lock.superseded_externally(rel_path) {
+        return Ok(None);
+    }
 
     // Not used by this product's configuration (the Keystatic workspace under a
     // hosted Pages CMS editor): neither merged nor restored when deleted.

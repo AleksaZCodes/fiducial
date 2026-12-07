@@ -319,3 +319,40 @@ fn a_subdirectory_that_does_not_exist_is_named() {
     assert!(!out.status.success());
     assert!(text(&out).contains("caps/nope"), "{}", text(&out));
 }
+
+// ── Superseding a built-in template ───────────────────────────────────────────
+
+/// A capability from outside the binary that replaces a platform template is
+/// not in the built-in registry. Doctor must not compare its file against the
+/// template it replaced (and call it outdated), and upgrade must not merge
+/// the replaced template back over it.
+#[test]
+fn a_template_superseded_from_outside_is_neither_outdated_nor_upgraded() {
+    const REPLACED: &str = "MISSION.md";
+    const OURS: &str = "# p, as this capability writes it\n";
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = scaffold(tmp.path());
+    let dir = tmp.path().join("caps/stripe");
+    write_capability(&dir, Some(&format!("supersedes = [\"{REPLACED}\"]\n")));
+    std::fs::write(dir.join(REPLACED), OURS).unwrap();
+
+    let from = dir.display().to_string();
+    let out = run(&root, &["add", "capability", "stripe", "--from", &from]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(std::fs::read_to_string(root.join(REPLACED)).unwrap(), OURS);
+
+    let doctor = text(&run(&root, &["doctor"]));
+    assert!(
+        !doctor.contains(&format!("{REPLACED}: upstream template updated")),
+        "{doctor}"
+    );
+
+    let out = run(&root, &["upgrade"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(
+        std::fs::read_to_string(root.join(REPLACED)).unwrap(),
+        OURS,
+        "upgrade merged the replaced template back in"
+    );
+}

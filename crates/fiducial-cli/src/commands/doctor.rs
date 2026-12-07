@@ -589,6 +589,9 @@ fn check_upstream_templates(
             Some(b) => b,
             None => continue, // Pre-Phase-4 lock entry — skip.
         };
+        if lock.superseded_externally(rel_path) {
+            continue; // Replaced by a capability this binary does not ship.
+        }
         let raw = match templates::raw_for(rel_path, &cfg.capabilities.enabled) {
             Some(r) => r,
             None => continue, // Path not in registry.
