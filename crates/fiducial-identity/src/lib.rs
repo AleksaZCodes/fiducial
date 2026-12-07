@@ -486,7 +486,7 @@ impl AccessPolicy<'_> {
 
     /// `true` when `name` is declared publicly readable.
     pub fn is_public_read(&self, name: &str) -> bool {
-        self.public_read.iter().any(|n| *n == name)
+        self.public_read.contains(&name)
     }
 }
 
