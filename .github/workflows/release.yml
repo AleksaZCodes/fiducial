@@ -87,7 +87,10 @@ jobs:
       # npm on PATH is what performs the OIDC exchange.
       #
       # Each `@fiducial/*` package must name this repository and **this
-      # workflow file (release.yml)** as a trusted publisher on npmjs.com.
+      # workflow file (release.yml)** as a trusted publisher on npmjs.com;
+      # `scripts/npm-trust.sh` sets that up for every package in the org.
+      # Packages disallow token publishing, so this is the only CI path in
+      # (docs/specs/2026-12-07-npm-trusted-publishing-only.md).
       # A package without one fails with E404 on PUT, which is also what an
       # expired token looked like: check the package's settings page first.
       - name: Upgrade npm for trusted publishing
