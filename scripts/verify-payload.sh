@@ -24,6 +24,7 @@ pnpm=(npx --yes pnpm@11)
 
 [ -x "$fid" ] || { echo "no fid binary at $fid — cargo build -p fiducial-cli --bin fid" >&2; exit 1; }
 
+mkdir -p "${TMPDIR:-/tmp}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
