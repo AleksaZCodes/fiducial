@@ -164,11 +164,11 @@ two files, not the `Pages` collection.
   bindings.
 - `payload` installs into `apps/web`; a named app (`[apps.<name>]`) is not
   supported yet.
-- CI builds a Payload product without `analytics`: the routes need
-  `@fiducial/adapters` 0.5.0, which is published from this change's changeset.
-  Add `analytics` to `scripts/verify-payload.sh` once it is on npm. Built
-  locally against the workspace package, the combination typechecks, lints and
-  builds.
+- ~~CI builds a Payload product without `analytics`.~~ Done 2026-12-07 (0.48.0):
+  `@fiducial/adapters` 0.5.0 is on npm and `scripts/verify-payload.sh` adds
+  `analytics`. That run also found pnpm 11 rewriting the product's
+  `pnpm-workspace.yaml` for a same-day `@fiducial/*` release. The scaffold now
+  exempts that scope.
 - The Payload D1 adapter reads `process.env.DB`. OpenNext puts only string
   variables there, so the binding is expected to come from
   `getCloudflareContext()`, as the backup and analytics routes now do. This

@@ -40,12 +40,18 @@ wasm-pack build crates/fiducial-wasm --target web
 
 ## Use
 
+`wasm-pack build` writes the module and its JS glue to `pkg/`. Import it from there:
+
 ```js
-import init, { fiducialVersion, DeviceId } from "@fiducial/wasm-bridge";
+import init, { fiducialVersion, DeviceId } from "./pkg/fiducial_wasm.js";
 
 await init();
 console.log(fiducialVersion());
 ```
+
+No npm package carries the compiled module. `@fiducial/wasm-bridge` holds only
+the generated types, and it stays inside the workspace. When a product needs
+Rust logic in the browser, the `wasm-pack` output gets published there.
 
 ## Crate types
 

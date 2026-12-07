@@ -187,6 +187,11 @@ fn every_import_the_app_makes_is_declared_or_shipped() {
         "{workspace}"
     );
     assert!(
+        workspace.contains("minimumReleaseAgeExclude") && workspace.contains("\"@fiducial/*\""),
+        "on release day a capability's @fiducial/* range admits nothing older than pnpm 11's \
+         minimumReleaseAge, and pnpm then rewrites this platform-owned file: {workspace}"
+    );
+    assert!(
         !web.join("pnpm-workspace.yaml").exists(),
         "a second workspace root inside apps/web makes pnpm install there separately"
     );
