@@ -72,6 +72,10 @@ pub struct Config {
     /// `[apps.<name>]` — what each app is built with (`crate::apps`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub apps: std::collections::BTreeMap<String, crate::apps::App>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub hosts: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mounts: Vec<crate::address::Mount>,
 
     /// Every other top-level block, kept verbatim.
     ///

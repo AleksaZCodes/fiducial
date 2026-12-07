@@ -29,10 +29,10 @@ use crate::{
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 
-pub fn run(check: bool, pipeline_filter: Option<String>) -> Result<()> {
+pub fn run(check: bool, pipeline_filter: Option<String>, ownership: bool) -> Result<()> {
     let cwd = std::env::current_dir()?;
     let root = Config::find_root(&cwd)?;
-    run_in(&root, check, pipeline_filter)
+    run_with(&root, check, pipeline_filter, ownership)
 }
 
 /// Derive inside a known product root.
@@ -43,6 +43,15 @@ pub fn run(check: bool, pipeline_filter: Option<String>) -> Result<()> {
 /// --check` its own scaffolded CI runs, on the first commit, before anyone has
 /// changed anything.
 pub fn run_in(root: &Path, check: bool, pipeline_filter: Option<String>) -> Result<()> {
+    run_with(root, check, pipeline_filter, false)
+}
+
+fn run_with(
+    root: &Path,
+    check: bool,
+    pipeline_filter: Option<String>,
+    ownership: bool,
+) -> Result<()> {
     // Absolute, always: the script sandbox grants paths, and a relative root
     // (`fid new site` derives `site/`) granted paths node then resolved against
     // its own working directory and refused every read.
@@ -56,6 +65,18 @@ pub fn run_in(root: &Path, check: bool, pipeline_filter: Option<String>) -> Resu
     } else {
         Lock::new()
     };
+
+    let (space, address_problems) = crate::address::Space::from_config(&config);
+    if !address_problems.is_empty() {
+        eprintln!(
+            "✗ the address space is inconsistent:\n  {}",
+            address_problems.join("\n  ")
+        );
+        bail!("address space invalid");
+    }
+    if ownership {
+        print!("{}", space.table());
+    }
 
     let pipelines = pipeline::discover(root, &config)?;
 

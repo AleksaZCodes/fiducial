@@ -49,6 +49,12 @@ pub struct App {
     /// Typed queries over the `database` contract: `drizzle`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub orm: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub trust: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub provisions_hosts: bool,
 }
 
 /// What a field can be: `implemented` is selectable today, `intended` is a named

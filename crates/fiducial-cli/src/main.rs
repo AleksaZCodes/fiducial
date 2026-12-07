@@ -2,6 +2,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 
 mod adapter;
+mod address;
 mod agent_skills;
 mod apps;
 mod brand;
@@ -345,6 +346,9 @@ SEE ALSO
         /// Run only a specific pipeline (and its dependencies)
         #[arg(long, value_name = "NAME")]
         pipeline: Option<String>,
+        /// Print the resolved address ownership table: host, pattern, unit, and which mounts shadow which
+        #[arg(long, default_value_t = false)]
+        ownership: bool,
     },
 
     /// Pull upstream template and package updates into this product
@@ -1016,7 +1020,11 @@ fn main() -> Result<()> {
         ),
         Commands::Add { target } => commands::add::run(target),
         Commands::Capability { action } => commands::capability::run(action),
-        Commands::Derive { check, pipeline } => commands::derive::run(check, pipeline),
+        Commands::Derive {
+            check,
+            pipeline,
+            ownership,
+        } => commands::derive::run(check, pipeline, ownership),
         Commands::Upgrade {
             dry_run,
             portfolio,
