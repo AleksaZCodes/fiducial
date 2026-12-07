@@ -638,7 +638,7 @@ and what it measured are fixed at the release it cites; changes after it go in
 the platform and its specs, not in `docs/paper/`, except for a reviewer's
 camera-ready edits.
 
-### Distributed, self-hosted products — *multiplying* 🟡
+### Distributed, self-hosted products — *multiplying* ✅
 
 Several controllers, a Linux host and one web app, declared once in
 `topology.toml` (`docs/specs/2026-11-01-topology-is-a-declaration.md`). The
@@ -678,101 +678,40 @@ when a product needs one); the deprecated `eda` capability, removed in
 the next minor release (a breaking change, so not in a patch; 0.10.0 went to
 the class-level gate changes) — `hardware` owns the board.
 
-### A stack chosen per app — *multiplying* ⬜
+### A stack chosen per app — *multiplying* 🟡
 
-Today every web product is Next.js (or SvelteKit), its data is D1 or Supabase
-behind the `database` contract, and its content editor is Keystatic (Tina is the
-alternative, both shipped in 0.15.0). That is the
-right default and the wrong ceiling: a portfolio, a dashboard and a typed
-full-stack app do not want the same framework, and forcing them into one is how
-a product ends up fighting its scaffold. This item adds the options and, more
-importantly, the **rule for choosing**, so the choice is made per app, declared
-once, and never guessed.
+One product legitimately has an Astro marketing site, a React Router dashboard
+and a Hono API, so the stack is chosen **per app**, declared once in
+`[apps.<name>]`, and never guessed. The plan is
+`docs/specs/2026-11-13-one-product-many-shapes.md`.
 
-**What is added** (each a row below, each ⬜ until built):
+**Shipped:** Astro (0.21.0), Hono and Drizzle on SQLite (0.22.0), React Router
+v8 (0.23.0), TanStack Start (0.24.0), Keystatic and Tina (0.15.0, Decap
+removed), Pages CMS (0.29.0), `[apps.<name>]` with `fid doctor` refusing a
+choice that does not fit, several apps of one kind (0.44.0), and each app
+deployed as its own unit behind one address space (`[hosts]`, `[[mounts]]`,
+`docs/specs/2026-12-07-address-space.md`). `SHIPPED.md` has the detail.
 
-| Concern | Added | Chosen when |
-|---|---|---|
-| ✅ **Astro** | `web-astro` capability, `shape = "astro"` | The app is content-first: a marketing site, a portfolio, docs, a blog. Zero JavaScript by default and islands for the interactive parts, so a page that is mostly words ships mostly words. React or Svelte islands reuse the platform's components. This is the one the roadmap ranks first: it fits most of what products here actually are. **Shipped in 0.21.0** as a static site (no Worker, headers in `public/_headers`); still to come: islands, `@keystatic/astro`, and the i18n, SEO and `content` forms for Astro |
-| ✅ **React Router v8** | `web-router` capability (framework mode) | A React app that is routes and loaders more than server components: a dashboard, an internal tool, an SPA with a thin server. It deploys to Workers and pairs with Hono for its API. **Shipped in 0.23.0:** v8 on Workers through `@cloudflare/vite-plugin` (verified against Cloudflare's own scaffold, not recalled), with the security headers set in the Worker; no SPA mode or prerendering, which the plugin does not support. **Full stack as of 0.25.0:** the starter has a loader, an action behind a `<Form>` that works with JavaScript off, a server-only `.server` module and a JSON resource route. **Remix is not a separate choice:** React Router v8 is where the Remix v2 framework went (Remix v2 and React Router v6 are end of life), and Remix 3 is a different, non-React project |
-| ✅ **TanStack Start (React)** | `web-start` capability | A full-stack React app where end-to-end types matter: typed server functions, TanStack Router and Query, a lot of client state. The choice over Next.js when the app does not want the App Router's server-component model. **Shipped in 0.24.0** on Workers through `@cloudflare/vite-plugin` (verified against Cloudflare's own scaffold), with a custom server entry that sets the security headers |
-| ✅ **Hono** | `api-hono` capability, `apps/api` | A backend for anything, mostly the Astro and SPA cases that have no route handlers of their own. Workers-native, tiny, built on Web standards, and its typed RPC client carries request and response types to the front end. The same app runs on Node for a self-hosted target. **Shipped in 0.22.0:** a Worker entry, a Node entry, a test that drives the app with no server, and the typed `AppType` |
-| ✅ **Drizzle ORM** | `orm-drizzle` capability | An app that wants typed queries over D1, Postgres (Supabase) or self-hosted SQLite. It is a layer over the `database` contract, not a replacement: the contract and its `Migrator` stay, and the app opts in. **Shipped in 0.22.0** for SQLite (D1 and the self-hosted file); Postgres is not wired |
-| ✅ **Pages CMS** | `cms` editor `pages` | Editors who are not technical and should not run anything locally: a hosted editor over the repository, any framework, no build coupling. Shipped in 0.29.0: `.pages.yml` derived from the same model and held to Pages CMS's own schema in CI. A picture is a picker only for a product that stores URL paths; a relation is text, because its reference field stores the file name with its extension |
-| ✅ **Keystatic** | `cms` editor `keystatic` (default) | Writers who edit forms. Shipped in 0.15.0: derived from `content.toml`, one editable collection per locale, real image and relationship pickers. Still to come: its Astro integration (`@keystatic/astro`) and GitHub mode for hosted editing |
-| ✅ **TinaCMS** | `cms` editor `tina` | Editing on the page itself, visual editing. Shipped in 0.15.0 as the second deriver over the same model and the same files; visual editing and Tina Cloud hosting are not wired yet |
+**Left:**
 
-**Shipped in 0.15.0 toward this item:** `fid new <name> --shape site` (a
-localized Next.js site in one command, through the new `site` capability), a
-SvelteKit shape that builds and deploys (it had never been compiled), and the
-deploy shape set from the app instead of by hand.
-
-Decap is **removed** (0.15.0): Keystatic and Tina cover its job with a local
-editor that needs no service and no account, and a codebase with three editors
-is a codebase with a half-maintained one. The plan for the rest of this item
-is `docs/specs/2026-11-13-one-product-many-shapes.md`.
-
-**The rule for choosing is the deliverable.** It is declared per app, not per
-product, because one product legitimately has an Astro marketing site, a React
-Router dashboard and a Hono API:
-
-```toml
-[apps.web]        # the public site
-framework = "astro"
-editor    = "keystatic"
-
-[apps.dashboard]
-framework = "react-router"
-api       = "hono"
-orm       = "drizzle"
-```
-
-`fid new` asks what the app *is* (content site, dashboard, full-stack app,
-API) and writes the default that answer implies, with the reason in a comment.
-A default is a recommendation recorded in the file, never a silent behaviour:
-an existing app is never switched, and a choice that does not fit (an editor
-that needs a framework the app is not on) fails `fid doctor` with the reason
-rather than generating something that half works.
-
-**Where it lands.**
-- The declaration: `Config` in `crates/fiducial-cli/src/config.rs` gains
-  `[apps.<name>]`; `DeployShape` in the same file gains the new shapes, and
-  `deploy_plan` in `commands/derive.rs` already branches on shape, which is the
-  place an Astro or Hono Worker's entry and assets are decided.
-- One capability per framework under `crates/fiducial-cli/capabilities/`
-  (`web-astro`, `web-router`, `web-start`, `api-hono`, `orm-drizzle`),
-  following `web-next` and `web-svelte`. The framework-independent parts the
-  existing capabilities already carry (design tokens, `i18n`, `content`,
-  `seo`, the adapters factory) must not be copied into each; where a template
-  assumes Next.js, split it by framework the way `design/for/web-next/` does.
-- The editors: `capabilities/cms/scripts/derive-cms.mjs` builds one neutral
-  model from `content.toml`, `press/`, `messages/`, `settings.json` and
-  `[i18n]`, and emits Keystatic's and Tina's configs from it, selected by
-  `[cms] editor`. The content model is declared once and switching editor is a
-  re-derive. Pages CMS is the third emitter (`.pages.yml`), and Keystatic's GitHub
-  storage is declared (`[cms] storage = "github"`). Deploying `apps/cms` and its
-  GitHub App are not wired; Tina Cloud is configured in Tina's dashboard.
-- Drizzle: the schema in TypeScript is the declaration, and the SQL it
-  generates feeds the existing `Migrator`; do not keep a second, hand-written
-  SQL copy of the same tables.
+| Item | State |
+|---|---|
+| `fid new` asks what the app *is* (content site, dashboard, full-stack app, API) and writes the default that answer implies, with the reason in a comment. An existing app is never switched | ⬜ |
+| The editor per app: `[apps.<name>] editor` is declared and checked, but one `apps/cms` is still derived from `[cms] editor` for the whole product | ⬜ |
+| Astro: islands, `@keystatic/astro`, and the i18n, SEO and `content` forms for Astro | ⬜ |
+| Drizzle on Postgres (Supabase) | ⬜ |
+| Hosted editing: Keystatic GitHub mode deployed with its GitHub App (`apps/cms`), Tina visual editing and Tina Cloud | ⬜ |
 
 **Resolve first.**
-- Verify each framework's current major when the work starts, per
-  **Framework currency**; do not copy a version from this paragraph. React
-  Router "v8" and TanStack Start's maturity on Workers are the two to check.
-- Whether the Next.js shape keeps OpenNext, or the Astro and Start shapes show a
-  simpler Workers deploy that Next.js should converge on.
-- That the `content` capability's generated accessors (`entries`, `single`)
-  have a framework-neutral form, since Astro's own content collections overlap
-  with them. One of the two must be the declaration; the other is derived.
-- Hono's relation to the demo-style WebSocket case: a Durable Object is bound
-  through `[[deploy.durable_objects]]` and needs a Worker entry that wraps the
-  framework's handler, as Outreach's `worker.ts` does. Each shape needs that
-  entry to be a supported part of the shape, not a per-product workaround.
+- Whether the Next.js shape keeps OpenNext, or converges on the simpler Workers
+  deploy the Astro and Start shapes show.
+- That the `content` capability's accessors (`entries`, `single`) and Astro's
+  content collections are not two declarations of one thing: one is derived.
+- A Durable Object needs a Worker entry that wraps the framework's handler; each
+  shape should carry that entry rather than leave it to the product.
 
 **Do not** add a framework because it is current. Each earns a place by being
-the right answer to a question `fid new` asks, and a capability nobody would be
-steered to is a capability to maintain for nothing.
+the right answer to a question `fid new` asks.
 
 ### The design system, in the standards — *multiplying* 🟡
 
