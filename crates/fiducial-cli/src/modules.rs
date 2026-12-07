@@ -193,6 +193,9 @@ pub fn library(root: &Path) -> Result<BTreeMap<String, ModuleDef>> {
     Ok(lib)
 }
 
+/// How a board is flashed and read.
+const CONNECTIONS: &[&str] = &["native-usb", "uart-bridge", "swd"];
+
 pub const PRODUCT_MODULES: &str = "hardware/modules";
 
 pub fn load(root: &Path, rel: &str) -> Result<Hardware> {
@@ -230,7 +233,6 @@ pub fn validate(
 ) -> Vec<String> {
     let mut out = Vec::new();
     let at = |m: String| format!("{rel}: {m}");
-    let modules: BTreeMap<&str, &Module> = h.module.iter().map(|m| (m.id.as_str(), m)).collect();
     // Each module's pins as this instance has them: a parameter such as the
     // number of electrodes repeats a pin, so two instances of one part can
     // differ.
@@ -267,6 +269,24 @@ pub fn validate(
             "[board] mcu = \"{}\" is a {}, not an mcu",
             h.board.mcu, mcu.kind
         )));
+    }
+
+    for (id, d) in &defs {
+        if d.kind != "mcu" && (d.target.is_some() || d.connection.is_some()) {
+            out.push(at(format!(
+                "module `{id}`: `target` and `connection` belong to a board (`kind = \"mcu\"`), and {} is a {}",
+                d.name, d.kind
+            )));
+        }
+    }
+    if let Some(c) = mcu.connection.as_deref() {
+        if !CONNECTIONS.contains(&c) {
+            out.push(at(format!(
+                "{}: connection `{c}` is not one of {}",
+                mcu.name,
+                CONNECTIONS.join(", ")
+            )));
+        }
     }
 
     let mut mcu_pin_net: BTreeMap<String, String> = BTreeMap::new();
@@ -353,7 +373,7 @@ pub fn validate(
         if usage == "analog-in" {
             if let Some(radio) = mcu.pins.get(pin).and_then(|p| p.blocked_by.as_deref()) {
                 let on = format!("{}.{radio}", node.id);
-                if t.bus.iter().any(|b| b.connect.iter().any(|e| *e == on)) {
+                if t.bus.iter().any(|b| b.connect.contains(&on)) {
                     out.push(at(format!(
                         "wire `{}`: an analog input on {} pin {pin}, which stops working while \
                          {radio} is on, and node `{}` uses {radio} — move it to an ADC1 pin — {}",
@@ -1211,5 +1231,26 @@ ends = ["mcu.GPIO18", "relays.IN1"]
         ] {
             assert!(lib.contains_key(id), "{id}");
         }
+    }
+
+    #[test]
+    fn a_board_connection_is_one_of_the_known_ways_to_flash() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(PRODUCT_MODULES)).unwrap();
+        let s3 = include_str!("../modules/esp32-s3-devkitc-1.toml")
+            .replace("id     = \"esp32-s3-devkitc-1\"", "id     = \"odd-board\"")
+            .replace("native-usb", "carrier-pigeon");
+        std::fs::write(dir.path().join(PRODUCT_MODULES).join("odd.toml"), s3).unwrap();
+        let lib = library(dir.path()).unwrap();
+        let t: Topology = toml::from_str(TOPO).unwrap();
+        let h: Hardware = toml::from_str(
+            "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n[[module]]\nid = \"mcu\"\npart = \"odd-board\"\n",
+        )
+        .unwrap();
+        let out = validate(&t, &t.node[0], "hw.toml", &h, &lib).join("\n");
+        assert!(
+            out.contains("carrier-pigeon") && out.contains("native-usb"),
+            "{out}"
+        );
     }
 }
