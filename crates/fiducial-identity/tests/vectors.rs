@@ -82,6 +82,8 @@ fn reason_name(r: Reason) -> &'static str {
         Reason::NoClock => "no_clock",
         Reason::DelegatorLacksAuthority => "delegator_lacks_authority",
         Reason::DelegationTooDeep => "delegation_too_deep",
+        Reason::PublicRead => "public_read",
+        Reason::AnonymousWrite => "anonymous_write",
     }
 }
 

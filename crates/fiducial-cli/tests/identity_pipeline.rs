@@ -585,3 +585,73 @@ fn the_seeded_table_name_does_not_block_storage_none() {
     set_storage(&root, "none");
     assert!(run(&root, &["derive"]).status.success());
 }
+
+// ── [access] public_read ──────────────────────────────────────────────────────
+
+/// Append an `[access]` section and re-derive, returning the whole output.
+fn with_access(root: &Path, body: &str, args: &[&str]) -> Output {
+    let path = root.join("fiducial.toml");
+    let mut config = std::fs::read_to_string(&path).unwrap();
+    config.push_str(&format!("\n[access]\n{body}\n"));
+    std::fs::write(&path, config).unwrap();
+    run(root, args)
+}
+
+#[test]
+fn a_product_without_access_derives_no_policy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = product_with_identity(tmp.path());
+    assert!(run(&root, &["derive"]).status.success());
+    assert!(!module(&root).contains("publicRead"));
+}
+
+#[test]
+fn public_read_reaches_typescript_once_and_never_widens_can() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = product_with_identity(tmp.path());
+    let out = with_access(
+        &root,
+        r#"public_read = ["status_board", "catalog:read"]"#,
+        &["derive"],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let ts = module(&root);
+    assert!(ts.contains("export const publicRead = ["), "{ts}");
+    assert!(ts.contains("\"status_board\","));
+    assert!(
+        ts.contains("\"catalog\","),
+        "the :read suffix is a spelling"
+    );
+    assert!(!ts.contains(":read"));
+    // The check gate is satisfied by what derive wrote.
+    assert!(run(&root, &["derive", "--check"]).status.success());
+}
+
+#[test]
+fn a_public_write_is_refused_naming_the_entry() {
+    for level in ["write", "admin", "owner", ""] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = product_with_identity(tmp.path());
+        let entry = format!("status_board:{level}");
+        let out = with_access(&root, &format!(r#"public_read = ["{entry}"]"#), &["derive"]);
+        assert!(!out.status.success(), "`{entry}` must be refused");
+        let msg = text(&out);
+        assert!(msg.contains(&entry), "names the entry: {msg}");
+        assert!(msg.contains("read only"), "{msg}");
+    }
+}
+
+#[test]
+fn bad_names_and_duplicates_are_refused() {
+    for (body, needle) in [
+        (r#"public_read = ["Status-Board"]"#, "snake_case"),
+        (r#"public_read = ["a", "a:read"]"#, "more than once"),
+        (r#"public_read = [""]"#, "snake_case"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = product_with_identity(tmp.path());
+        let out = with_access(&root, body, &["derive"]);
+        assert!(!out.status.success(), "{body}");
+        assert!(text(&out).contains(needle), "{body}: {}", text(&out));
+    }
+}

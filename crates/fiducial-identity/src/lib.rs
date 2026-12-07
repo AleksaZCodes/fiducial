@@ -457,6 +457,88 @@ pub enum Reason {
     DelegatorLacksAuthority,
     /// The delegation chain is longer than [`MAX_DELEGATION_DEPTH`].
     DelegationTooDeep,
+    /// The product declared this resource publicly readable
+    /// (`[access] public_read`), and the action is a read.
+    PublicRead,
+    /// Nobody is identified and the action is not a read. A public-read
+    /// declaration never reaches past reading, so this is refused before
+    /// any grant or policy is consulted.
+    AnonymousWrite,
+}
+
+/// What a product declared readable by anyone: `[access] public_read`.
+///
+/// [`can`] refuses an anonymous principal outright, and that stays true — it
+/// is the invariant that keeps "device zero" from holding a grant. A public
+/// page (a status board, a published catalogue) is not a grant, so it lives
+/// beside [`can`] as [`authorize`] rather than inside it. The names are the
+/// product's own labels for its public resources; `fid derive` emits the list
+/// from `fiducial.toml`, so it is declared once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccessPolicy<'a> {
+    pub public_read: &'a [&'a str],
+}
+
+impl AccessPolicy<'_> {
+    /// No public resources: [`authorize`] then agrees with [`explain`] on
+    /// everything except the reason it gives an anonymous write.
+    pub const NONE: AccessPolicy<'static> = AccessPolicy { public_read: &[] };
+
+    /// `true` when `name` is declared publicly readable.
+    pub fn is_public_read(&self, name: &str) -> bool {
+        self.public_read.iter().any(|n| *n == name)
+    }
+}
+
+/// [`explain`] plus the product's public-read declaration.
+///
+/// `name` is the policy label of the resource being touched (an entry of
+/// `[access] public_read`, or any other name, which is then simply not
+/// public). Order matters:
+///
+/// 1. Not identified and not a read → denied, [`Reason::AnonymousWrite`].
+/// 2. Identified → [`explain`] decides; only a *denied read* of a listed
+///    name falls back to [`Reason::PublicRead`]. A grant is never weakened.
+/// 3. Not identified, read → allowed only if the name is listed.
+///
+/// Writes and admin actions are never public, whoever asks.
+pub fn authorize(
+    policy: &AccessPolicy<'_>,
+    name: &str,
+    principal: &Principal,
+    action: Action,
+    resource: &Resource,
+    grants: &[Grant],
+    now: Option<Timestamp>,
+) -> Decision {
+    let public = Decision {
+        allowed: true,
+        reason: Reason::PublicRead,
+        via: None,
+    };
+    if !principal.is_identified() {
+        if action != Action::Read {
+            return Decision {
+                allowed: false,
+                reason: Reason::AnonymousWrite,
+                via: None,
+            };
+        }
+        return if policy.is_public_read(name) {
+            public
+        } else {
+            Decision {
+                allowed: false,
+                reason: Reason::NotIdentified,
+                via: None,
+            }
+        };
+    }
+    let decision = explain(principal, action, resource, grants, now);
+    if !decision.allowed && action == Action::Read && policy.is_public_read(name) {
+        return public;
+    }
+    decision
 }
 
 /// [`can`], with the reason attached.
