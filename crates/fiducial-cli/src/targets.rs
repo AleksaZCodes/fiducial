@@ -1,0 +1,274 @@
+//! Targets: one MCU part, as data.
+//!
+//! A target row (`targets/<id>.toml`) says what is true of a chip: its
+//! architecture, the toolchain that builds for it, its memory and the facts
+//! checks read (ADC range, radios, pin current, native USB). Nothing in the
+//! platform's code names a chip: a new one is a row, and a product adds or
+//! replaces one in `firmware/targets/<id>.toml`.
+//!
+//! A board (a module of `kind = "mcu"`) names its target by id. See
+//! `docs/specs/2026-12-07-one-program-many-targets.md`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use serde::Deserialize;
+
+use crate::modules::ModuleDef;
+
+const LIBRARY: &[&str] = &[
+    include_str!("../targets/esp32c6.toml"),
+    include_str!("../targets/esp32s3.toml"),
+    include_str!("../targets/rp2040.toml"),
+    include_str!("../targets/stm32f401.toml"),
+];
+
+/// Where a product keeps targets of its own.
+pub const PRODUCT_TARGETS: &str = "firmware/targets";
+
+const INSTALLERS: &[&str] = &["rustup", "espup"];
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Target {
+    pub id: String,
+    pub family: String,
+    pub arch: String,
+    pub source: String,
+    pub toolchain: Toolchain,
+    pub memory: Memory,
+    pub facts: Facts,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Toolchain {
+    /// The compiler's target triple.
+    pub triple: String,
+    /// A pinned version, `stable`, or the installer's own channel (`esp`).
+    pub channel: String,
+    /// What installs it: `rustup` or `espup`.
+    pub installer: String,
+    #[serde(default)]
+    pub build_std: Vec<String>,
+    #[serde(default)]
+    pub components: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Memory {
+    pub ram_kib: u32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Facts {
+    pub adc_bits: u8,
+    /// The highest voltage an analog pin takes, in volts.
+    pub adc_input_max_v: f64,
+    /// Radios the chip carries: `wifi`, `ble`, `ieee802154`.
+    #[serde(default)]
+    pub radios: Vec<String>,
+    /// The most current one GPIO may source, in milliamps. Absent when the
+    /// row's source does not state it.
+    #[serde(default)]
+    pub gpio_max_ma: Option<f64>,
+    #[serde(default)]
+    pub native_usb: bool,
+}
+
+/// The platform's targets, then the product's own, which add rows and replace
+/// a platform row of the same id.
+pub fn library(root: &Path) -> Result<BTreeMap<String, Target>> {
+    let mut lib = BTreeMap::new();
+    for s in LIBRARY {
+        let t: Target = toml::from_str(s).context("target library entry")?;
+        lib.insert(t.id.clone(), t);
+    }
+    let dir = root.join(PRODUCT_TARGETS);
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "toml"))
+        .collect();
+    files.sort();
+    for f in files {
+        let name = f
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let raw = std::fs::read_to_string(&f)?;
+        let t: Target = toml::from_str(&raw)
+            .with_context(|| format!("{PRODUCT_TARGETS}/{name} does not parse"))?;
+        let problems = t.problems();
+        if !problems.is_empty() {
+            anyhow::bail!("{PRODUCT_TARGETS}/{name}: {}", problems.join("; "));
+        }
+        lib.insert(t.id.clone(), t);
+    }
+    Ok(lib)
+}
+
+impl Target {
+    /// What is wrong with the row itself.
+    pub fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let snake = |s: &str| {
+            !s.is_empty()
+                && s.starts_with(|c: char| c.is_ascii_lowercase())
+                && s.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        };
+        if !snake(&self.id) {
+            out.push(format!("id `{}` is not lowercase snake_case", self.id));
+        }
+        for (k, v) in [
+            ("family", &self.family),
+            ("arch", &self.arch),
+            ("source", &self.source),
+            ("toolchain.triple", &self.toolchain.triple),
+            ("toolchain.channel", &self.toolchain.channel),
+        ] {
+            if v.trim().is_empty() {
+                out.push(format!("`{k}` is empty"));
+            }
+        }
+        if !INSTALLERS.contains(&self.toolchain.installer.as_str()) {
+            out.push(format!(
+                "toolchain.installer `{}` is not one of {}",
+                self.toolchain.installer,
+                INSTALLERS.join(", ")
+            ));
+        }
+        for b in &self.toolchain.build_std {
+            if !["core", "alloc", "std", "panic_abort"].contains(&b.as_str()) {
+                out.push(format!(
+                    "toolchain.build_std `{b}` is not core, alloc, std or panic_abort"
+                ));
+            }
+        }
+        if self
+            .toolchain
+            .components
+            .iter()
+            .any(|c| c.trim().is_empty())
+        {
+            out.push("toolchain.components holds an empty name".into());
+        }
+        if self.memory.ram_kib == 0 {
+            out.push("memory.ram_kib is 0".into());
+        }
+        if !(6..=24).contains(&self.facts.adc_bits) {
+            out.push(format!(
+                "facts.adc_bits {} is not 6 to 24",
+                self.facts.adc_bits
+            ));
+        }
+        if !(self.facts.adc_input_max_v > 0.0 && self.facts.adc_input_max_v <= 12.0) {
+            out.push("facts.adc_input_max_v is not a voltage above 0 and up to 12".into());
+        }
+        if self.facts.gpio_max_ma.is_some_and(|m| m <= 0.0) {
+            out.push("facts.gpio_max_ma is not above 0".into());
+        }
+        out
+    }
+}
+
+/// Every radio any target in the library carries: the interface names that
+/// mean "this chip has this radio".
+pub fn radio_names(lib: &BTreeMap<String, Target>) -> BTreeSet<&str> {
+    lib.values()
+        .flat_map(|t| t.facts.radios.iter().map(String::as_str))
+        .collect()
+}
+
+/// A board's target row, if it names one that exists.
+pub fn of_board<'a>(board: &ModuleDef, lib: &'a BTreeMap<String, Target>) -> Option<&'a Target> {
+    board.target.as_deref().and_then(|id| lib.get(id))
+}
+
+/// The highest analog input voltage and the GPIO source current that apply to
+/// a board: its own declaration where it makes one, else its target's.
+pub fn board_limits(
+    board: &ModuleDef,
+    lib: &BTreeMap<String, Target>,
+) -> (Option<f64>, Option<f64>) {
+    let t = of_board(board, lib);
+    (
+        board.adc_max_v.or(t.map(|t| t.facts.adc_input_max_v)),
+        board.gpio_max_ma.or(t.and_then(|t| t.facts.gpio_max_ma)),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_library_parses_and_every_row_is_sound() {
+        let lib = library(Path::new("/nonexistent")).unwrap();
+        for id in ["esp32s3", "esp32c6", "rp2040", "stm32f401"] {
+            let t = &lib[id];
+            assert!(t.problems().is_empty(), "{id}: {:?}", t.problems());
+        }
+        assert_eq!(lib["esp32s3"].toolchain.installer, "espup");
+        assert_eq!(
+            lib["esp32c6"].toolchain.triple,
+            "riscv32imac-unknown-none-elf"
+        );
+        assert!(lib["rp2040"].facts.radios.is_empty());
+    }
+
+    #[test]
+    fn every_library_board_names_a_target_that_exists() {
+        let targets = library(Path::new("/nonexistent")).unwrap();
+        let modules = crate::modules::library(Path::new("/nonexistent")).unwrap();
+        for (id, m) in modules.iter().filter(|(_, m)| m.kind == "mcu") {
+            let t = m
+                .target
+                .as_deref()
+                .unwrap_or_else(|| panic!("{id} names no target"));
+            assert!(targets.contains_key(t), "{id}: target `{t}` is not a row");
+            assert!(m.connection.is_some(), "{id} names no connection");
+        }
+    }
+
+    #[test]
+    fn a_product_adds_a_target_and_replaces_one_without_a_release() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join(PRODUCT_TARGETS);
+        std::fs::create_dir_all(&p).unwrap();
+        let rp = include_str!("../targets/rp2040.toml");
+        std::fs::write(
+            p.join("rp2350.toml"),
+            rp.replace("\"rp2040\"", "\"rp2350\""),
+        )
+        .unwrap();
+        std::fs::write(
+            p.join("esp32c6.toml"),
+            include_str!("../targets/esp32c6.toml").replace("ram_kib = 512", "ram_kib = 400"),
+        )
+        .unwrap();
+        let lib = library(dir.path()).unwrap();
+        assert!(lib.contains_key("rp2350"));
+        assert_eq!(lib["esp32c6"].memory.ram_kib, 400);
+    }
+
+    #[test]
+    fn a_row_with_an_unknown_installer_or_no_ram_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join(PRODUCT_TARGETS);
+        std::fs::create_dir_all(&p).unwrap();
+        let bad = include_str!("../targets/rp2040.toml")
+            .replace("\"rustup\"", "\"curl-bash\"")
+            .replace("ram_kib = 264", "ram_kib = 0");
+        std::fs::write(p.join("rp2040.toml"), bad).unwrap();
+        let e = library(dir.path()).unwrap_err().to_string();
+        assert!(e.contains("curl-bash") && e.contains("ram_kib"), "{e}");
+    }
+}

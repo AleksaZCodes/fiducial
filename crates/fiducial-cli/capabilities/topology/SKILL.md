@@ -117,6 +117,18 @@ An entry's optional fields:
   `parameters = { electrodes = 5 }` or the default, and a value outside
   `min`/`max` is refused.
 
+## Targets
+
+A board's `target` names a row in `targets/*.toml` (platform) or
+`firmware/targets/*.toml` (the product, which adds rows and replaces a platform
+row of the same id). A row holds the chip's architecture, toolchain
+(`triple`, `channel`, `installer`), RAM and facts: ADC bits and input maximum,
+radios, GPIO current, native USB. Derive refuses a board with no or an unknown
+target, a node `target` that is neither the board's target id nor its triple, a
+`wifi`/`ble`/`ieee802154` interface on a chip without that radio, and a
+`native-usb` board on a target without it. The ADC and pin-current checks read
+the target's facts unless the board declares its own.
+
 ## What it does not do
 
 It picks no parts and adds nothing to make a check pass. It does not model the

@@ -2,6 +2,8 @@
 # D4/D5 are GPIO22/23, D6 is UART0 TX (GPIO16), which the boot ROM drives
 # at power-up, so a contact to GND there shorts the output.
 id     = "seeed-xiao-esp32c6"
+target = "esp32c6"
+connection = "native-usb"
 name   = "Seeed XIAO ESP32C6"
 kind   = "mcu"
 supply = 3.3

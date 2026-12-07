@@ -253,11 +253,12 @@ pub fn load(root: &Path, decl: &str) -> Result<Topology> {
 /// topology: pin roles and bus contracts (validations 3 and 5).
 pub fn hardware_problems(root: &Path, t: &Topology) -> Result<Vec<String>> {
     let lib = crate::modules::library(root)?;
+    let targets = crate::targets::library(root)?;
     let mut out = Vec::new();
     for n in &t.node {
         for rel in hardware_files(n) {
             match crate::modules::load(root, rel) {
-                Ok(h) => out.extend(crate::modules::validate(t, n, rel, &h, &lib)),
+                Ok(h) => out.extend(crate::modules::validate(t, n, rel, &h, &lib, &targets)),
                 Err(e) => out.push(format!("node `{}`: {e:#}", n.id)),
             }
         }

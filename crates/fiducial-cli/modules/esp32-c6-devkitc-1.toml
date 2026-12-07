@@ -2,6 +2,8 @@
 # "Strapping Pins" (GPIO8, GPIO9, GPIO15), §2.2 (USB D-/D+ on GPIO12/13; ADC1
 # on GPIO0–GPIO6); the boot ROM prints on UART0 TX (GPIO16) at power-up.
 id     = "esp32-c6-devkitc-1"
+target = "esp32c6"
+connection = "uart-bridge"
 name   = "ESP32-C6-DevKitC-1 (WROOM-1)"
 kind   = "mcu"
 supply = 3.3
