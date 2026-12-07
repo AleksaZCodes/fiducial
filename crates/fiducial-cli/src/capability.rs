@@ -350,6 +350,7 @@ pub fn install_with(
                 .collect(),
             pipelines: cap.pipelines.iter().map(|f| f.path.clone()).collect(),
             requires_adapters: cap.requires_adapters.clone(),
+            supersedes: cap.supersedes.clone(),
         },
     );
 

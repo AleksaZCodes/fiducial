@@ -4,6 +4,7 @@ use clap::{Parser, Subcommand};
 mod adapter;
 mod address;
 mod agent_skills;
+mod analytics;
 mod apps;
 mod brand;
 mod capability;

@@ -87,6 +87,14 @@ pub struct CapabilityRecord {
     /// Adapter contracts it needs a vendor for.
     #[serde(default)]
     pub requires_adapters: Vec<String>,
+    /// Templates of other capabilities it replaces.
+    ///
+    /// Recorded because a capability resolved from outside the binary is not
+    /// in the built-in registry: without this, `fid doctor` compared its
+    /// replacement against the template it replaced and called it outdated,
+    /// and `fid upgrade` would have merged the replaced template back in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supersedes: Vec<String>,
 }
 
 /// A record of a derived artifact produced by a pipeline.
@@ -125,6 +133,16 @@ pub fn short_hash(h: &str) -> String {
 }
 
 impl Lock {
+    /// Whether a capability that is not built in replaces `rel`.
+    ///
+    /// Its content then has no template in this binary to compare or merge
+    /// against, so doctor and upgrade leave it alone.
+    pub fn superseded_externally(&self, rel: &str) -> bool {
+        self.capabilities
+            .values()
+            .any(|c| c.source != "built-in" && c.supersedes.iter().any(|p| p == rel))
+    }
+
     /// Create a fresh, empty lock at schema version 1.
     pub fn new() -> Self {
         Self {

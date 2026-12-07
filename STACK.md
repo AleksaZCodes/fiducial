@@ -20,6 +20,7 @@ Every row carries a status, and the statuses are honest:
 | Concern | Decision | Status |
 | --- | --- | --- |
 | JS package manager | **pnpm**, pinned via Corepack. Never npm/yarn | Decided |
+| Node | **22.18 or newer**, pinned by `.nvmrc` and `engines`. 22.18 is the floor because native TypeScript stripping and `module.registerHooks` are what let the Payload CLI run without its bundled tsx (`2026-12-07-payload-analytics-and-consent`); Node 20 went end-of-life in April 2026 | Decided — 2026-11-23, raised from 20 |
 | JS monorepo | **Turborepo** | Decided |
 | Rust workspaces | **Cargo** — one host workspace; **separate workspaces per firmware target** | Decided |
 | Python (build-time only) | **uv** | Decided |
@@ -62,6 +63,8 @@ Every row carries a status, and the statuses are honest:
 | Component distribution | Package vs shadcn-style copy-in registry | Candidate → Phase 10 |
 | Forms | react-hook-form + Zod (React) | Decided |
 | i18n | `@fiducial/i18n` (next-intl underneath for Next) | Decided |
+| A site whose content is a **database** (submissions, orders) | **Next.js + Payload** — one app, admin included (`2026-12-07-payload-analytics-and-consent`) | Decided |
+| A site whose content is **files** | **Astro** or Next.js with a git-based editor (Keystatic, Tina, Pages CMS). An Astro front end over the Payload API stays possible and changes no data model | Decided |
 
 ## 4 · Desktop & mobile
 
@@ -82,9 +85,12 @@ Every row carries a status, and the statuses are honest:
 | Database + auth | **Supabase** (Postgres + Auth), declarative schema → generated migrations | Decided |
 | Live/session state | **Cloudflare Durable Objects** (PartyServer/PartySocket, SQLite, Alarms) | Decided |
 | Object storage / archive | **Cloudflare R2**, append-only NDJSON with `schema_version` | Decided |
-| Analytics | **DuckDB over R2** | Decided |
+| Analytics over **high-volume telemetry** | **DuckDB over R2** — device readings and archived NDJSON. It is not the `analytics` contract either — that contract's first-party provider writes site events to D1 | Decided |
+| Traffic analytics | **One `analytics` contract, many providers at once** — `track(event)` / `pageview(ctx)`, declared as a list in `[analytics] providers` because `[adapters]` is one vendor per contract. Default on and consent-free: **first-party** (an events table in D1 behind `/api/e`, nothing written to the device, visitor hash = HMAC(declared secret, UTC date, IP, user agent), raw IP never stored) and **Cloudflare Web Analytics** (cookieless beacon). Off by default: **PostHog** (`cookieless_mode: "always"`, EU host) and **Meta Pixel + Conversions API**, which `requiresConsent` and cannot be enabled without the `consent` capability. Spec: `2026-12-07-payload-analytics-and-consent` | Decided |
+| Consent | **Its own opt-in capability, off by default.** The default template sets no non-essential cookies and loads no third-party scripts, so it ships no banner: strictly necessary storage is the cart in local/session storage and the staff auth cookie, and embedded maps and videos are click-to-load. Installing `consent` adds the banner and the footer preferences link, and is what makes a `requiresConsent` provider legal to enable | Decided — 2026-11-23, supersedes the `legal` capability's banner |
+| First-party analytics retention | **13 months (`[analytics] retention_days = 396`), deleted by a Cron Trigger.** One declaration derives the job and the sentence in the privacy notice | Decided |
 | Transactional email | **Resend**, via `@fiducial/email` | Decided |
-| CMS | **Payload** | Candidate — ROP-proven, not yet platform-generalized |
+| CMS where the content is a **database** | **Payload 3** on Workers: D1 through `@payloadcms/db-d1-sqlite`, media on R2 through `@payloadcms/storage-r2`, modelled on the official `with-cloudflare-d1` template and deployed through this repo's `nextjs` shape. **Paid Workers plan** (CPU time; the bundle limit is 64 MiB uncompressed since the compressed limit was removed in September 2026 — carried from the decision brief, **not re-verified** against Cloudflare's docs). Spec: `2026-12-07-payload-analytics-and-consent` | Decided |
 | Content editor (git-based) | **Keystatic** (default) and **TinaCMS**, both derived from `content.toml`, `messages/` and `settings.json`; **Pages CMS** (hosted, edits through GitHub; `.pages.yml` derived and held to its own schema). Decap was removed in 0.15.0 | Decided |
 | Backend framework | **Hono** (Workers-native; Node for a self-hosted target) | Candidate — roadmap: *A stack chosen per app* |
 | ORM | **Drizzle** over the `database` contract (D1, Postgres, SQLite) | Candidate — roadmap: *A stack chosen per app* |
@@ -92,7 +98,10 @@ Every row carries a status, and the statuses are honest:
 | Self-hosted server | **Rust `axum` + `tokio`**, `sqlx` — a recorded exception to TypeScript server glue (`2026-11-01-a-self-hosted-target`) | Decided |
 | Self-hosted database | **SQLite (WAL)** — raw readings 30 days, hourly roll-ups kept | Decided |
 | Error tracking | — | **Gap** — deliberately undecided, inherited from ROP |
-| Payments | — | **Gap** — decide at first paid product |
+| Staff auth in a client app | **Payload's built-in auth** — staff only, no public sign-up. Access control calls `can()` from `@fiducial/identity`: owner → `owner`, staff → `member`, a read-only API key → a `service` principal at `viewer`, all on resource `platform`, so the identity model is unchanged and no grants table exists | Decided |
+| Customer accounts / **Better Auth** | — | Deferred — no product here has customers who log in yet |
+| Card payments | — | **Gap** — decide at the first product that takes cards. No payment adapter is written, not even a stub |
+| Nightly database backup | **D1 export to R2 on a Cron Trigger**, 30 days kept, restore documented alongside D1 point-in-time recovery | Decided |
 
 ## 6 · Firmware & embedded
 
@@ -273,11 +282,11 @@ Every row carries a status, and the statuses are honest:
 
 ## Score
 
-**152 rows. 129 Decided · 15 Candidate (each with a named phase) · 5 Gap · 2 Deferred.**
+**168 rows. 141 Decided · 18 Candidate (each with a named phase) · 6 rows marked Gap · 3 Deferred.** The six Gap rows are five distinct gaps: §16's physics-solver row points at §8's rather than owning one.
 
-**The gaps, in full:** error tracking · payments · ML framework · FEA/thermal/CFD (which also
-covers structural sizing, materials data and certification evidence) · time-triggered / TSN
-Ethernet.
-**Deferred:** Ruby/Rails · hardware-in-the-loop rigs.
+**The gaps, in full:** error tracking · **card payments** · ML framework · FEA/thermal/CFD
+(which also covers structural sizing, materials data and certification evidence) ·
+time-triggered / TSN Ethernet.
+**Deferred:** Ruby/Rails · hardware-in-the-loop rigs · customer accounts / Better Auth.
 
 **Nothing on that list blocks Phase 0 through Phase 8.**

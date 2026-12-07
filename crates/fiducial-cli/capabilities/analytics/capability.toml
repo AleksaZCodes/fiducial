@@ -1,0 +1,14 @@
+description = "Traffic analytics: one contract, many providers, cookieless by default"
+
+# The contract (`@fiducial/adapters/analytics` ships in 0.5.0) and the
+# Workers bindings the two routes read through `getCloudflareContext()`.
+[npm_dependencies]
+"@fiducial/adapters" = "^0.5.0"
+"@opennextjs/cloudflare" = "^1.11.0"
+
+[[declarations.config]]
+block = "analytics"
+
+[declarations.config.seed]
+providers = ["first-party", "cloudflare-web-analytics"]
+retention_days = 396
