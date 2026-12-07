@@ -14,6 +14,12 @@ categories  = ["no-std", "embedded", "hardware-support"]
 [lib]
 name = "fiducial_board"
 
+# `no_std` always. The feature exists because the spine job checks every
+# `no_std` crate on the host with `--features std`; it turns nothing on here.
+[features]
+default = []
+std     = ["fiducial-core/std"]
+
 [dependencies]
 fiducial-core        = { workspace = true }
 embedded-hal         = { workspace = true }
