@@ -25,6 +25,7 @@ toml_edit  = { workspace = true }
 sha2       = { workspace = true, features = ["std"] }
 hex        = { workspace = true }
 chrono     = { workspace = true, features = ["clock"] }
+chrono-tz  = { workspace = true }
 diffy      = { workspace = true }
 fiducial-declare  = { workspace = true }
 rand_core         = { workspace = true, features = ["getrandom"] }

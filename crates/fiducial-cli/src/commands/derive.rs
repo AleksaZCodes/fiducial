@@ -3742,6 +3742,43 @@ fn run_fid_monitoring(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
             missing.join("\n  ")
         );
     }
+    let has_output = |role: &str, stem: &str, ext: Option<&str>| {
+        pipeline.outputs.iter().any(|o| {
+            let p = Path::new(o);
+            p.file_stem().and_then(|s| s.to_str()) == Some(stem)
+                && match ext {
+                    Some(e) => p.extension().and_then(|s| s.to_str()) == Some(e),
+                    None => role_of(o) == role,
+                }
+        })
+    };
+    let mut absent: Vec<String> = Vec::new();
+    if m.rule.iter().any(|r| !r.reasons.is_empty()) && !has_output("", "reasons", Some("ts")) {
+        absent.push("apps/web/src/generated/reasons.ts".to_string());
+    }
+    for r in t.roles() {
+        if !mon::reasons_of_role(&m, &r).is_empty() && !has_output(&r, "reasons", None) {
+            absent.push(format!("firmware/{r}/…/reasons.<rs|h|json>"));
+        }
+        if m.schedule
+            .iter()
+            .any(|s| s.scope == r && s.timezone.is_some())
+            && !has_output(&r, "timezones", None)
+        {
+            absent.push(format!("firmware/{r}/…/timezones.<rs|h|json>"));
+        }
+    }
+    if !absent.is_empty() {
+        bail!(
+            "fid-monitoring: {decl} declares reasons or time zones that pipelines/{}.toml does \
+             not derive — add to `outputs`:\n  {}",
+            pipeline.name,
+            absent.join("\n  ")
+        );
+    }
+    if m.rule.iter().any(|r| !r.reasons.is_empty()) {
+        check_reason_texts(working_dir, &m)?;
+    }
     let dialect = Config::load(&working_dir.join(crate::config::CONFIG_FILE))
         .ok()
         .and_then(|c| c.adapters.selected.get("database").cloned())
@@ -3762,17 +3799,65 @@ fn run_fid_monitoring(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
             ("cards", "ts") => mon::render_cards_ts(&m, &t, decl),
             ("points", _) if !role.is_empty() => mon::render_points(&m, &t, &role, decl, ext)?,
             ("schedules", _) if !role.is_empty() => mon::render_schedules(&m, &role, decl, ext)?,
+            ("reasons", "ts") => mon::render_reasons_ts(&m, decl),
+            ("reasons", _) if !role.is_empty() => mon::render_reasons(&m, &role, decl, ext)?,
+            ("timezones", _) if !role.is_empty() => mon::render_zones(&m, &role, decl, ext)?,
             ("rules", "md") => mon::render_rules_md(&m, decl),
             (_, "sql") => mon::render_migration(&m, &t, decl, &dialect)?,
             _ => bail!(
-                "fid-monitoring: unknown output `{out}` (supported: firmware/<role>/…/points and \
-                 schedules as .rs, .h or .json; points.ts; cards.ts; rules.md; migrations/*.sql)"
+                "fid-monitoring: unknown output `{out}` (supported: firmware/<role>/…/points, \
+                 schedules, reasons and timezones as .rs, .h or .json; points.ts; cards.ts; \
+                 reasons.ts; rules.md; migrations/*.sql)"
             ),
         };
         if !role.is_empty() && t.first_node_of(&role).is_none() {
             bail!("fid-monitoring: output `{out}` is for firmware `{role}`, which no node runs");
         }
         write_output(working_dir, out, &content)?;
+    }
+    Ok(())
+}
+
+fn check_reason_texts(working_dir: &Path, m: &crate::monitoring::Monitoring) -> Result<()> {
+    let config = Config::load(&working_dir.join(crate::config::CONFIG_FILE))
+        .context("fid-monitoring: a rule declares reasons, so [i18n] must hold their texts")?;
+    let dir_name = config.i18n.messages_dir();
+    let dir = working_dir.join(dir_name);
+    let mut locales: Vec<(String, crate::i18n::Catalog)> = Vec::new();
+    if dir.is_dir() {
+        for entry in std::fs::read_dir(&dir).with_context(|| format!("reading {dir_name}/"))? {
+            let path = entry?.path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            if let Some(locale) = path.file_stem().and_then(|s| s.to_str()) {
+                locales.push((locale.to_string(), crate::i18n::load_catalog(&path)?));
+            }
+        }
+    }
+    if locales.is_empty() {
+        bail!(
+            "fid-monitoring: rules declare reasons but `{dir_name}/` holds no `<locale>.json` — \
+             every reason needs a text in every locale (`fid add capability i18n`)"
+        );
+    }
+    locales.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut missing = Vec::new();
+    for r in &m.rule {
+        for code in &r.reasons {
+            let key = crate::monitoring::reason_key(&r.id, code);
+            for (locale, catalog) in &locales {
+                if !catalog.contains_key(&key) {
+                    missing.push(format!("{dir_name}/{locale}.json: `{key}`"));
+                }
+            }
+        }
+    }
+    if !missing.is_empty() {
+        bail!(
+            "fid-monitoring: a reason has no text in a locale — add these keys:\n  {}",
+            missing.join("\n  ")
+        );
     }
     Ok(())
 }

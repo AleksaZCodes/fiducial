@@ -116,6 +116,7 @@ Every row carries a status, and the statuses are honest:
 | Host-side firmware tests | Mocked HAL, `cargo test` | Decided |
 | LoRa | **`lora-rs`** — `lora-phy`, `lora-modulation`, `lorawan-encoding`, `lorawan-device` | Decided |
 | IP networking | **`embassy-net`** (smoltcp) | Decided |
+| Local time on a node with no network | **`chrono-tz`** (the IANA database, compiled in) at derive time → `timezones.{rs,h,json}`, the UTC offset at every change; firmware needs no rule parser | Decided — built |
 | Custom link/network layer | **`fiducial-protocol`** — framing (`MAGIC · LEN16 · payload · CRC-32`), above the link | Decided |
 | IoT transport | **MQTT 3.1.1 over TLS**, broker **Mosquitto**; per-device credentials, ACL derived from `can()` | Decided |
 | Fieldbus to vendor sensors | **Modbus RTU over RS-485** — `fiducial-protocol::modbus`, tested over a virtual serial port | Decided — built |

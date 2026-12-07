@@ -793,8 +793,28 @@ fn render_rs(t: &Table, header: &str) -> String {
             })
             .collect();
         let optional = vals.iter().any(|v| matches!(v, Value::None));
+        let ints: Vec<i64> = vals
+            .iter()
+            .filter_map(|v| {
+                if let Value::Int(i) = v {
+                    Some(*i)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let int_ty = if ints
+            .iter()
+            .any(|i| *i < i32::MIN as i64 || *i > u32::MAX as i64)
+        {
+            "i64"
+        } else if ints.iter().any(|i| *i < 0) {
+            "i32"
+        } else {
+            "u32"
+        };
         let ty = match vals.iter().find(|v| !matches!(v, Value::None)) {
-            Some(Value::Int(_)) => "u32",
+            Some(Value::Int(_)) => int_ty,
             Some(Value::Float(_)) => "f32",
             Some(Value::Bool(_)) => "bool",
             _ => "&'static str",
@@ -825,6 +845,8 @@ fn render_rs(t: &Table, header: &str) -> String {
     s.push_str("}\n");
     for (k, v) in &t.constants {
         let ty = match v {
+            Value::Int(i) if *i < i32::MIN as i64 || *i > u32::MAX as i64 => "i64",
+            Value::Int(i) if *i < 0 => "i32",
             Value::Int(_) => "u32",
             Value::Float(_) => "f32",
             Value::Bool(_) => "bool",
