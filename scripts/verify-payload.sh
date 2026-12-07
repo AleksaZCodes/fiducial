@@ -34,6 +34,9 @@ echo "── payload: scaffold ────────────────�
   "$fid" new site --shape site >/dev/null
   cd site
   "$fid" add capability payload >/dev/null
+  # Analytics rides on the same build: its routes import `@fiducial/adapters`
+  # 0.5.0 and the Cloudflare context, which only a real OpenNext build checks.
+  "$fid" add capability analytics >/dev/null
   "$fid" derive >/dev/null
 
   "$fid" skills sync --install >/dev/null

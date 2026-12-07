@@ -27,3 +27,15 @@ allowBuilds:
   esbuild: true
   sharp: true
   workerd: true
+
+# pnpm 11 holds back any release younger than `minimumReleaseAge` (a day), and
+# when a declared range admits nothing older it writes an exclusion into this
+# file, editing a platform-owned file on first install. The platform's own
+# packages are the case that always hits it: a capability declares the
+# `@fiducial/*` version it was released with, so on release day nothing older
+# satisfies it. They are exempt. They are published only by this platform's
+# Release workflow through npm trusted publishing, with provenance and with
+# token publishing disabled
+# (fiducial: docs/specs/2026-12-07-npm-trusted-publishing-only.md).
+minimumReleaseAgeExclude:
+  - "@fiducial/*"
