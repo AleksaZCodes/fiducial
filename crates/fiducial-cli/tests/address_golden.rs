@@ -46,6 +46,12 @@ fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, String>) {
                 .unwrap()
                 .to_string_lossy()
                 .to_string();
+            let bytes = match String::from_utf8(bytes) {
+                Ok(text) => text
+                    .replace(env!("CARGO_PKG_VERSION"), "<version>")
+                    .into_bytes(),
+                Err(raw) => raw.into_bytes(),
+            };
             out.insert(rel, format!("{:x}", Sha256::digest(&bytes)));
         }
     }

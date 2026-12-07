@@ -54,7 +54,7 @@ jobs:
     env:
       # The `fid` that gates this product. `fid doctor` warns when this is not
       # the version you are running locally; `fid upgrade` leaves it alone.
-      FID_VERSION: "0.45.0"
+      FID_VERSION: "0.46.0"
     steps:
       - uses: actions/checkout@v4
 

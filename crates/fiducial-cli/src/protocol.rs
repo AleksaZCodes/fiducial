@@ -113,6 +113,25 @@ pub struct Field {
     /// The unit of the scaled value: `"°C"`, `"%RH"`.
     #[serde(default)]
     pub unit: Option<String>,
+    /// A fixed-length array of `type`: `count = 40` is forty values laid out
+    /// one after another. Rust gets `[T; N]`, TypeScript a `number[]` of that
+    /// length, and both refuse any other length.
+    #[serde(default)]
+    pub count: Option<usize>,
+}
+
+impl Field {
+    fn size(&self) -> usize {
+        ty(&self.ty).map_or(0, |t| t.size) * self.count.unwrap_or(1)
+    }
+
+    fn rust_type(&self) -> String {
+        let t = ty(&self.ty).unwrap().rust;
+        match self.count {
+            Some(n) => format!("[{t}; {n}]"),
+            None => t.to_string(),
+        }
+    }
 }
 
 /// A field type: its size, its Rust type and the `DataView` accessor.
@@ -200,6 +219,14 @@ pub fn load(root: &Path, decl: &str) -> Result<File> {
         if m.fields.is_empty() {
             problems.push(format!("message `{}` has no fields", m.name));
         }
+        if len(m) > fiducial_protocol::MAX_PAYLOAD {
+            problems.push(format!(
+                "message `{}` is {} bytes, more than the {} a frame's payload holds",
+                m.name,
+                len(m),
+                fiducial_protocol::MAX_PAYLOAD
+            ));
+        }
         for (j, f) in m.fields.iter().enumerate() {
             if !is_snake(&f.name) {
                 problems.push(format!(
@@ -217,6 +244,12 @@ pub fn load(root: &Path, decl: &str) -> Result<File> {
                 problems.push(format!(
                     "message `{}`: field `{}` has type `{}` (one of u8, i8, u16, i16, u32, i32, f32)",
                     m.name, f.name, f.ty
+                ));
+            }
+            if f.count == Some(0) {
+                problems.push(format!(
+                    "message `{}`: field `{}` has count = 0 — an array holds at least one value",
+                    m.name, f.name
                 ));
             }
             if let (Some((prefix, implied)), Some(scale)) = (implied_scale(&f.name), f.scale) {
@@ -252,6 +285,15 @@ pub fn load(root: &Path, decl: &str) -> Result<File> {
                 "band `{}`: min {} is above max {}",
                 b.name, b.min, b.max
             ));
+        }
+        if f.count.is_some() {
+            problems.push(format!(
+                "band `{}`: `{}` is an array (count = {}) — a band names one value",
+                b.name,
+                b.field,
+                f.count.unwrap_or(0)
+            ));
+            continue;
         }
         if f.ty != "f32" {
             for v in [b.min, b.max] {
@@ -289,11 +331,7 @@ pub fn load(root: &Path, decl: &str) -> Result<File> {
 }
 
 fn len(m: &Message) -> usize {
-    1 + m
-        .fields
-        .iter()
-        .map(|f| ty(&f.ty).map_or(0, |t| t.size))
-        .sum::<usize>()
+    1 + m.fields.iter().map(Field::size).sum::<usize>()
 }
 
 /// The firmware's side: `no_std`, no dependencies.
@@ -341,37 +379,65 @@ pub fn render_rust(file: &File, decl: &str) -> String {
             if !f.doc.is_empty() {
                 s.push_str(&format!("        /// {}\n", f.doc));
             }
-            s.push_str(&format!(
-                "        pub {}: {},\n",
-                f.name,
-                ty(&f.ty).unwrap().rust
-            ));
+            s.push_str(&format!("        pub {}: {},\n", f.name, f.rust_type()));
         }
         s.push_str("    }\n\n");
         s.push_str(&format!("    impl {name} {{\n        pub fn encode(&self) -> [u8; LEN] {{\n            let mut b = [0u8; LEN];\n            b[0] = KIND;\n"));
         let mut at = 1;
         for f in &m.fields {
             let t = ty(&f.ty).unwrap();
-            s.push_str(&format!(
-                "            b[{at}..{}].copy_from_slice(&self.{}.to_le_bytes());\n",
-                at + t.size,
-                f.name
-            ));
-            at += t.size;
+            if f.count.is_some() {
+                s.push_str(&format!(
+                    "            for (i, x) in self.{}.iter().enumerate() {{\n\
+                     \x20               let o = {at} + i * {};\n\
+                     \x20               b[o..o + {}].copy_from_slice(&x.to_le_bytes());\n\
+                     \x20           }}\n",
+                    f.name, t.size, t.size
+                ));
+            } else {
+                s.push_str(&format!(
+                    "            b[{at}..{}].copy_from_slice(&self.{}.to_le_bytes());\n",
+                    at + t.size,
+                    f.name
+                ));
+            }
+            at += f.size();
         }
         s.push_str("            b\n        }\n\n");
         s.push_str("        pub fn decode(b: &[u8]) -> Option<Self> {\n            if b.len() != LEN || b[0] != KIND {\n                return None;\n            }\n            Some(Self {\n");
         let mut at = 1;
         for f in &m.fields {
             let t = ty(&f.ty).unwrap();
-            let bytes: Vec<String> = (at..at + t.size).map(|i| format!("b[{i}]")).collect();
-            s.push_str(&format!(
-                "                {}: {}::from_le_bytes([{}]),\n",
-                f.name,
-                t.rust,
-                bytes.join(", ")
-            ));
-            at += t.size;
+            if f.count.is_some() {
+                let bytes: Vec<String> = (0..t.size)
+                    .map(|k| {
+                        if k == 0 {
+                            "b[o]".to_string()
+                        } else {
+                            format!("b[o + {k}]")
+                        }
+                    })
+                    .collect();
+                s.push_str(&format!(
+                    "                {}: core::array::from_fn(|i| {{\n\
+                     \x20                   let o = {at} + i * {};\n\
+                     \x20                   {}::from_le_bytes([{}])\n\
+                     \x20               }}),\n",
+                    f.name,
+                    t.size,
+                    t.rust,
+                    bytes.join(", ")
+                ));
+            } else {
+                let bytes: Vec<String> = (at..at + t.size).map(|i| format!("b[{i}]")).collect();
+                s.push_str(&format!(
+                    "                {}: {}::from_le_bytes([{}]),\n",
+                    f.name,
+                    t.rust,
+                    bytes.join(", ")
+                ));
+            }
+            at += f.size();
         }
         s.push_str("            })\n        }\n    }\n");
         for b in file
@@ -451,7 +517,12 @@ pub fn render_ts(file: &File, decl: &str) -> String {
             if !f.doc.is_empty() {
                 s.push_str(&format!("  /** {} */\n", f.doc));
             }
-            s.push_str(&format!("  {}: number\n", camel(&f.name)));
+            let ts = if f.count.is_some() {
+                "number[]"
+            } else {
+                "number"
+            };
+            s.push_str(&format!("  {}: {ts}\n", camel(&f.name)));
         }
         s.push_str("}\n\n");
         s.push_str(&format!(
@@ -462,12 +533,20 @@ pub fn render_ts(file: &File, decl: &str) -> String {
         for f in &m.fields {
             let t = ty(&f.ty).unwrap();
             let le = if t.size > 1 { ", true" } else { "" };
-            s.push_str(&format!(
-                "    {}: v.get{}({at}{le}),\n",
-                camel(&f.name),
-                t.view
-            ));
-            at += t.size;
+            match f.count {
+                Some(n) => s.push_str(&format!(
+                    "    {}: Array.from({{ length: {n} }}, (_, i) => v.get{}({at} + i * {}{le})),\n",
+                    camel(&f.name),
+                    t.view,
+                    t.size
+                )),
+                None => s.push_str(&format!(
+                    "    {}: v.get{}({at}{le}),\n",
+                    camel(&f.name),
+                    t.view
+                )),
+            }
+            at += f.size();
         }
         s.push_str("  }\n}\n\n");
         s.push_str(&format!(
@@ -478,12 +557,20 @@ pub fn render_ts(file: &File, decl: &str) -> String {
         for f in &m.fields {
             let t = ty(&f.ty).unwrap();
             let le = if t.size > 1 { ", true" } else { "" };
-            s.push_str(&format!(
-                "  v.set{}({at}, m.{}{le})\n",
-                t.view,
-                camel(&f.name)
-            ));
-            at += t.size;
+            match f.count {
+                Some(n) => s.push_str(&format!(
+                    "  if (m.{k}.length !== {n}) throw new RangeError('{k}: expected {n} values, got ' + m.{k}.length)\n  for (let i = 0; i < {n}; i++) v.set{}({at} + i * {}, m.{k}[i]{le})\n",
+                    t.view,
+                    t.size,
+                    k = camel(&f.name)
+                )),
+                None => s.push_str(&format!(
+                    "  v.set{}({at}, m.{}{le})\n",
+                    t.view,
+                    camel(&f.name)
+                )),
+            }
+            at += f.size();
         }
         s.push_str("  return p\n}\n");
         if m.fields
@@ -508,9 +595,12 @@ pub fn render_ts(file: &File, decl: &str) -> String {
             ));
             for f in &m.fields {
                 let k = camel(&f.name);
-                match f.scale {
-                    Some(sc) => s.push_str(&format!("    {k}: m.{k} * {sc:?},\n")),
-                    None => s.push_str(&format!("    {k}: m.{k},\n")),
+                match (f.scale, f.count) {
+                    (Some(sc), Some(_)) => {
+                        s.push_str(&format!("    {k}: m.{k}.map((x) => x * {sc:?}),\n"))
+                    }
+                    (Some(sc), None) => s.push_str(&format!("    {k}: m.{k} * {sc:?},\n")),
+                    (None, _) => s.push_str(&format!("    {k}: m.{k},\n")),
                 }
             }
             s.push_str("  }\n}\n");
@@ -1085,5 +1175,122 @@ max   = 60.0
         )
         .unwrap();
         assert_eq!(typed_literals(dir.path(), &f).len(), 7);
+    }
+    const ARRAY: &str = r#"
+[[message]]
+name = "frame"
+kind = 7
+doc = "A fixed-length block of scaled samples."
+fields = [
+  { name = "seq", type = "u8" },
+  { name = "centi_celsius", type = "i32", scale = 0.01, unit = "°C", count = 40 },
+  { name = "tail", type = "u16" },
+]
+"#;
+
+    #[test]
+    fn an_array_field_has_one_layout_in_both_languages() {
+        let f = file(ARRAY).unwrap();
+        let rs = render_rust(&f, DECLARATION);
+        let ts = render_ts(&f, DECLARATION);
+        assert!(rs.contains("pub const LEN: usize = 164;"), "{rs}");
+        assert!(rs.contains("pub centi_celsius: [i32; 40],"));
+        assert!(rs.contains("let o = 2 + i * 4;"));
+        assert!(rs.contains("tail: u16::from_le_bytes([b[162], b[163]]),"));
+        assert!(ts.contains("export const FRAME_LEN = 164"));
+        assert!(ts.contains("centiCelsius: number[]"));
+        assert!(ts.contains("Array.from({ length: 40 }, (_, i) => v.getInt32(2 + i * 4, true))"));
+        assert!(ts.contains("v.setUint16(162, m.tail, true)"));
+        assert!(ts.contains("centiCelsius: m.centiCelsius.map((x) => x * 0.01),"));
+    }
+
+    #[test]
+    fn an_empty_oversized_or_banded_array_is_named() {
+        let zero = file(&ARRAY.replace("count = 40", "count = 0"))
+            .unwrap_err()
+            .to_string();
+        assert!(zero.contains("count = 0"), "{zero}");
+        let big = file(&ARRAY.replace("count = 40", "count = 20000"))
+            .unwrap_err()
+            .to_string();
+        assert!(big.contains("more than the 65535"), "{big}");
+        let banded = file(&format!(
+            "{ARRAY}\n[[band]]\nname = \"warm\"\nfield = \"frame.centi_celsius\"\nmin = 20.0\nmax = 30.0\n"
+        ))
+        .unwrap_err()
+        .to_string();
+        assert!(banded.contains("is an array (count = 40)"), "{banded}");
+    }
+
+    fn sample(i: usize) -> i32 {
+        (i as i32) * 1000 - 20_000
+    }
+
+    fn expected_bytes() -> Vec<u8> {
+        let mut b = vec![7u8, 9];
+        for i in 0..40 {
+            b.extend_from_slice(&sample(i).to_le_bytes());
+        }
+        b.extend_from_slice(&0xBEEFu16.to_le_bytes());
+        b
+    }
+
+    fn hex(b: &[u8]) -> String {
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    #[test]
+    fn a_forty_value_array_round_trips_in_rust_and_in_typescript() {
+        let f = file(ARRAY).unwrap();
+        let expect = hex(&expected_bytes());
+        let dir = tempfile::tempdir().unwrap();
+
+        std::fs::write(dir.path().join("msgs.rs"), render_rust(&f, DECLARATION)).unwrap();
+        std::fs::write(
+            dir.path().join("main.rs"),
+            format!(
+                "mod msgs;\nuse msgs::frame::*;\nfn main() {{\n    let m = Frame {{ seq: 9, centi_celsius: core::array::from_fn(|i| i as i32 * 1000 - 20_000), tail: 0xBEEF }};\n    let b = m.encode();\n    let h: String = b.iter().map(|x| format!(\"{{x:02x}}\")).collect();\n    assert_eq!(h, \"{expect}\");\n    assert_eq!(Frame::decode(&b), Some(m));\n    let mut bad = b;\n    bad[0] = 1;\n    assert_eq!(Frame::decode(&bad), None);\n    println!(\"{{h}}\");\n}}\n"
+            ),
+        )
+        .unwrap();
+        let built = std::process::Command::new("rustc")
+            .args(["--edition", "2021", "-o", "rs_run", "main.rs"])
+            .current_dir(dir.path())
+            .output()
+            .expect("rustc builds the generated codec");
+        assert!(
+            built.status.success(),
+            "{}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+        let ran = std::process::Command::new(dir.path().join("rs_run"))
+            .output()
+            .unwrap();
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), expect);
+
+        std::fs::write(dir.path().join("msgs.ts"), render_ts(&f, DECLARATION)).unwrap();
+        std::fs::write(
+            dir.path().join("run.ts"),
+            format!(
+                "import {{ encodeFrame, decodeFrame, frameValues }} from './msgs.ts'\nconst m = {{ seq: 9, centiCelsius: Array.from({{ length: 40 }}, (_, i) => i * 1000 - 20000), tail: 0xBEEF }}\nconst p = encodeFrame(m)\nconst h = Array.from(p, (x) => x.toString(16).padStart(2, '0')).join('')\nif (h !== '{expect}') throw new Error('encode ' + h)\nconst d = decodeFrame(p)\nif (JSON.stringify(d) !== JSON.stringify(m)) throw new Error('decode')\nif (frameValues(d!).centiCelsius[39] !== 190) throw new Error('values')\nlet refused = false\ntry {{ encodeFrame({{ ...m, centiCelsius: [1, 2, 3] }}) }} catch {{ refused = true }}\nif (!refused) throw new Error('a short array must be refused')\nconsole.log(h)\n"
+            ),
+        )
+        .unwrap();
+        let ran = std::process::Command::new("node")
+            .args(["--experimental-strip-types", "--no-warnings", "run.ts"])
+            .current_dir(dir.path())
+            .output()
+            .expect("node runs the generated codec");
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), expect);
     }
 }
