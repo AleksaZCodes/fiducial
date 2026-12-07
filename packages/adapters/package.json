@@ -1,6 +1,6 @@
 {
   "name": "@fiducial/adapters",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Cross-platform adapter contracts for Fiducial — database, storage, email, diagnostics, bot protection, queue, auth, AI, analytics.",
   "license": "MIT",
   "author": "Aleksa Zdravkovic",
