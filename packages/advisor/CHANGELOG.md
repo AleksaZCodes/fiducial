@@ -1,5 +1,12 @@
 # @fiducial/advisor
 
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [c25033b]
+  - @fiducial/adapters@0.5.0
+
 ## 0.4.1
 
 ### Patch Changes
