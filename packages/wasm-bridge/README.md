@@ -31,11 +31,17 @@ appear: two hand-written declarations of one shape, in two languages, with no
 compiler that sees both. This package removes the second declaration. There is
 one type, written in Rust, and this is its projection.
 
-## Install
+## Not published
 
-```sh
-pnpm add @fiducial/wasm-bridge
-```
+This package is **private to the workspace**. Versions up to 0.1.0 went to npm
+and are deprecated there: no product consumed the two types, and the package
+never contained the compiled WebAssembly its name suggests. It stays in the
+repository because it is the output of the built-in `types` pipeline. CI
+regenerates it from Rust and fails on drift, which is the derivation this
+package exists to demonstrate.
+
+When a product needs Rust logic in the browser, publish the `wasm-pack` output of
+`fiducial-wasm` here, with these types alongside it.
 
 ## Use
 
