@@ -45,9 +45,25 @@ cd "$work"
 "$fid" new p >/dev/null
 cd p
 "$fid" add design >/dev/null
+
+installed() { grep -Eq "\"$1\"" fiducial.toml; }
+
+# Install one capability. When it requires others, `fid` names each as a
+# `fid add capability <id>` line; install those first and try again.
+install() {
+  local c="$1" out reqs r
+  installed "$c" && return 0
+  out="$("$fid" add capability "$c" 2>&1)" && return 0
+  "$fid" add app "${c#web-}" >/dev/null 2>&1 && return 0
+  reqs="$(grep -oE '^ *fid add capability [a-z0-9-]+' <<<"$out" | awk '{print $4}')" || true
+  [ -n "$reqs" ] || return 1
+  for r in $reqs; do install "$r" || return 1; done
+  "$fid" add capability "$c" >/dev/null 2>&1
+}
+
 for c in $caps; do
   [ "$c" = design ] && continue
-  "$fid" add capability "$c" >/dev/null 2>&1 || "$fid" add app "${c#web-}" >/dev/null 2>&1 || {
+  install "$c" || {
     echo "  ✗ could not install capability $c into a scaffolded product" >&2
     exit 1
   }
