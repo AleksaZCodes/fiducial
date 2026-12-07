@@ -1,0 +1,215 @@
+# One firmware program runs on many targets
+
+**Date:** 2026-12-07
+**Status:** accepted; shipping in parts (see "Shipping order")
+**Builds on:** `2026-11-01-topology-is-a-declaration.md`, `2026-10-01-hardware-is-solved-by-engines-not-rules.md`, `2026-11-28-declaration-is-the-only-crossing.md`
+
+---
+
+## Context
+
+A product with several computers often runs one program on different chips:
+- the same room controller on an ESP32-S3 in one room and an ESP32-C6 in the next;
+- one sensor node on an RP2040 and an STM32;
+- a board revision that changes the MCU.
+
+Rust already makes the program portable. `embedded-hal` 1.0, `embedded-hal-async`, `embedded-io-async`, `embassy-time` and `embassy-net` let code run unchanged on any chip that implements them.
+
+What is missing is everything around the program, the part PlatformIO gives C and C++ projects:
+- an environment per target;
+- toolchains installed and pinned automatically;
+- one command to build, upload and monitor;
+- a build matrix in CI;
+- board definitions that say which pin is which.
+
+Today Fiducial has none of it as a concept:
+- one capability per MCU family writes one fixed member;
+- a node's `target` and `runtime` are free text;
+- nothing builds, flashes or monitors;
+- a program that should run on two chips has to be copied.
+
+Each new chip added this way multiplies templates, and chip specifics leak into product code as `cfg` blocks.
+
+## Decision
+
+Firmware is described by five concepts. Four are declarations or platform data; only the program is code a product writes.
+
+| Concept | Is | Lives in | PlatformIO's word |
+|---|---|---|---|
+| **Target** | one MCU part: architecture, toolchain, memory, HAL, flasher, and its facts | platform library `targets/<id>.toml`; a product may add or override one in `firmware/targets/` | platform + MCU |
+| **Runtime** | how a program runs on a target: `embassy` (no_std, async), `esp-idf` (std) | a capability; declares which targets it supports and implements the build contract | framework |
+| **Board** | a module of `kind = "mcu"`: pins and their roles, `target = "<id>"`, how it connects for flashing (native USB, UART bridge, SWD probe) | module library, as today | board |
+| **Program** | a firmware role: target-independent code | product, `firmware/programs/<role>/` | `src/` |
+| **Build unit** | one (program, runtime, target, board) a node needs | derived from `topology.toml`, never declared | environment |
+
+### Target
+
+A target row is data, the way a module is:
+
+| Group | Keys |
+|---|---|
+| identity | `id` (`esp32s3`, `esp32c6`, `rp2040`, `stm32g431`, `nrf52840`), `family`, `arch` |
+| toolchain | `triple`, `channel` (a pinned version), `installer` (`rustup` · `espup`), `build_std`, `components` |
+| memory | `flash`, `ram`, linker scripts |
+| HAL | per runtime: crate and feature |
+| flash and monitor | flasher (`espflash` · `probe-rs` · `picotool`) with argument templates per board connection; log transport (`defmt` over serial or RTT) |
+| facts | ADC units with resolution, input range per attenuation and `blocked_by` (an ADC2 unit is `blocked_by = "wifi"`); radios (`wifi`, `ble`, `ieee802154`); max GPIO current; FPU; native USB |
+| config region | offset and size of the flash region `fid provision` writes |
+
+Facts are what checks and programs read. Nothing in the platform's code names a chip.
+
+### Runtime
+
+A runtime capability supplies:
+- **Target support:** the targets it supports, as a predicate over target facts (`family = "esp32"`, `arch = "riscv32"`), not as a list of chips.
+- **Workspace shape:** no_std or std, and the toolchain constraints it adds (the `esp-idf` runtime needs a pinned nightly).
+- **Bring-up:** for each target family, the code that starts clocks, the executor, the radio and the allocator, and builds the board API from the derived board table.
+- **Build contract:** `build`, `flash`, `monitor`, `provision`.
+
+`embassy` and `esp-idf` are the first two runtimes. `zephyr` is a candidate, refused as not yet: a real-time OS is one more runtime behind the same contract, with its own build tool (`west`) and bring-up, and programs keep the same API. Host nodes have runtimes too (`linux-compose`, and `linux-rt` through `fiducial-rt`), so the concept spans every computer in the topology. Non-Rust programs read the derived `.h` and `.json` tables.
+
+### Program
+
+A program is a `no_std` library crate with one entry point that the runner calls:
+
+```rust
+pub async fn run<B: fiducial_board::Board>(board: B) -> !
+```
+
+It depends only on:
+- `fiducial-board`, the platform's `no_std` trait crate;
+- `embedded-hal` / `embedded-hal-async` / `embedded-io-async`;
+- `embassy-time`, and `embassy-net` when the node has an IP interface;
+- the tables derived for its role: points, parameters, schedules, topics;
+- the protocol codec.
+
+`fiducial-board` exposes what the topology declares, by name, never by pin number:
+- digital inputs and outputs, and analog channels by net;
+- serial ports and buses by bus id;
+- the network stack when the node has an IP interface;
+- key-value storage that survives power loss;
+- the clock, the watchdog and the reset reason;
+- the provisioned identity from the config region;
+- `facts()`, the target's facts as values (ADC range, resolution, radios).
+
+A program never names a chip crate, never uses `cfg(target…)`, and never reads a GPIO number. The guard rule `no-chip-in-program` refuses any of these under `firmware/programs/`.
+
+The same crate compiles for the host with `std`, against the `fiducial-board` implementation in `fiducial-sim`. Programs are tested on the host with simulated points.
+
+### Build unit and layout
+
+`fid derive` reads every `mcu` node:
+- the board gives the target;
+- the node or its role gives the runtime;
+- the role gives the program.
+
+Each distinct (program, runtime, target, board) becomes a build unit with a derived runner crate:
+
+```
+firmware/
+  programs/<role>/                     product code, target-independent
+  targets/<id>.toml                    product-local target rows (optional)
+  .build/<toolchain-group>/            derived: one Cargo workspace per toolchain group
+    rust-toolchain.toml                from the targets in the group
+    Cargo.toml                         members = one runner per build unit
+    <program>-<target>-<board>/        derived runner: bring-up, board API from the board table, calls <program>::run
+```
+
+- **Toolchain groups:** Cargo cannot mix toolchains in one workspace, so units are grouped by toolchain: Xtensa on `esp`, riscv and arm on stable, `esp-idf` on its nightly.
+- **Instances:** nodes are instances, not builds. Two classrooms on S3 boards share one unit; their identities are provisioned, never compiled in.
+- **Runners** are derived, so they are recorded in `fiducial.lock` and checked by `fid derive --check` like every other output.
+
+### Commands
+
+| Command | Does |
+|---|---|
+| `fid build [<node> \| <program> \| --all]` | builds the unit(s); `--check` also refuses a binary larger than its target's flash |
+| `fid flash <node> [--port]` | builds the node's unit and writes it with the target's flasher and the board's connection |
+| `fid monitor <node>` | opens the log over the target's transport |
+| `fid provision <node>` | writes the node's identity into the target's config region. What goes in is derived from the node's interfaces and buses (Wi-Fi credentials for a `wifi` interface; broker address, username, password and CA for an MQTT bus with TLS; keys for a future LoRa bus), so the layout is never written by hand |
+| `fid test firmware` | runs every program on the host against `fiducial-sim` |
+| `fid doctor` | installs and pins every toolchain the build units need (`no-unpinned-cli-fetch` applies) |
+
+CI gets a derived workflow with one job per toolchain group that builds every unit, so adding a node on a new chip adds it to CI with no edit.
+
+### Checks `fid derive` adds
+
+All of these read data; none names a chip:
+- a node's board names a target its runtime does not support;
+- a program's role needs an interface its target lacks (a `wifi` interface on a target with no `wifi` radio);
+- an analog input on an ADC unit whose `blocked_by` names an interface the node has;
+- an output or `switched-supply` wire above the target's max GPIO current;
+- two nodes of one role whose boards cannot both carry the role's points (a net with no pin of the needed role on one board).
+
+## Limits, and how this stays general
+
+| Risk | Rule that prevents it |
+|---|---|
+| Chip details creep into programs | `no-chip-in-program`; anything chip-specific is a target fact, read through `facts()` |
+| `fiducial-board` grows into a second HAL | it may only name what a declaration states a node has (nets, buses, interfaces, storage, identity); everything else is an `embedded-hal` trait |
+| Runtime bring-ups multiply | one bring-up per target *family* per runtime, selected by facts; a new chip in a known family is a row, not code |
+| Toolchain groups multiply | a group is exactly (channel, installer, build_std); targets that agree share a workspace |
+| Programs assumed portable across runtimes | portability is promised across targets within one runtime; a role names its runtime, and moving runtimes is a declared change, not a silent rebuild |
+| Boards differ in how they flash (native USB, UART bridge, SWD) | the board's `connection` picks the flasher arguments from the target row; nothing in a command names a board |
+| Size or memory fits on one target and not another | `fid build --check` compares every unit's release binary with its target's flash and RAM |
+| Host tests pass and hardware fails | host tests prove logic, not timing; `fid flash` plus `fid monitor` on a real node is the next gate, and the spec does not claim more |
+| An RTOS or another language | the build units, targets, boards and tables are the same; only the runtime's build contract differs (`zephyr`) |
+
+## Why not the alternatives
+
+- **One capability per chip.** N chips × M runtimes templates, each drifting from the others, and a program copied per chip. Adding a chip should be one row of data.
+- **One crate with a Cargo feature per chip.** The toolchains differ, so the workspaces split anyway, and the `cfg` blocks move into product code, which is exactly the coupling this spec removes.
+- **Delegate to PlatformIO.** It is built around C and C++ and has no model of Rust, the topology or derived tables; its useful ideas (environments, pinned toolchains, one command to build, upload and monitor) are what this spec provides natively.
+- **A Fiducial HAL.** The ecosystem already has one in `embedded-hal`. `fiducial-board` only names what the declaration says a node has; it wraps nothing that a HAL trait covers.
+
+## Consequences
+
+- A product adds a chip by naming a board whose target exists. A missing target is one TOML file in the product.
+- `fid add firmware <runtime>` installs a runtime (`embassy`, `esp-idf`). `fid add firmware <target>` installs the runtime that supports that target, so `fid add firmware esp32c6` keeps its meaning.
+- The firmware templates in the platform become runtime bring-ups per target family plus target rows. `scripts/verify-firmware.sh` builds one sample program for every target in the library.
+- OTA, debugging (`fid debug` over `probe-rs`) and bootloaders are outside this spec and build on the same target rows.
+
+## Review against the repository (2026-12-07)
+
+Read before building, as the step required.
+
+- **Product-specific content: none.** No part names a school, a room, a chip in
+  code or a vendor. Chips appear only as data rows and examples.
+- **Duplicates of what exists.** `[hosts]`/`[[mounts]]` and the topology's node
+  `target`/`runtime` are unrelated to targets as data, but a node's free-text
+  `target` already exists: an `mcu` node's `target` is now checked against its
+  board's target (by id or by triple) rather than replaced. `fid add firmware
+  <chip>` and the three firmware capabilities exist and are kept; they become
+  runtime bring-ups later. ADC range and pin current were put on boards by the
+  module-library work (0.51–0.52); here they move to target rows, and a board
+  keeps an override. `blocked_by` stays on a board's pins, because which pin is
+  on which ADC unit is the board's pinout.
+- **Size.** The spec is several features. It ships in parts, each one release
+  and one pull request, each leaving `main` working:
+
+## Shipping order
+
+| Part | Content | Release |
+|---|---|---|
+| A | Target rows as data (`targets/*.toml`, product override in `firmware/targets/`), boards naming target and connection, the checks that read them | 0.53.0 |
+| B | `fiducial-board` trait crate, its `fiducial-sim` implementation, the program layout, `no-chip-in-program`, `fid test firmware` | |
+| C | Derived build units and runners by toolchain group, the CI matrix, `fid build`, `fid doctor` | |
+| D | `fid flash`, `fid monitor`, `fid provision` with the target's flasher and the board's connection | |
+| E | Runtimes `embassy` and `esp-idf` as capabilities with target predicates; `fid add firmware <runtime|target>` | |
+
+## Shipped in part A
+
+`targets.rs` and four rows: `esp32s3`, `esp32c6`, `rp2040`, `stm32f401` (the
+existing STM32 template is an F401). A row carries identity, `[toolchain]`
+(`triple`, `channel`, `installer` = `rustup` | `espup`, `build_std`,
+`components`), `[memory]` (`ram_kib`) and `[facts]` (`adc_bits`,
+`adc_input_max_v`, `radios`, `gpio_max_ma`, `native_usb`). The rest of the
+spec's row (HAL per runtime, flasher and argument templates, config region)
+arrives with the part that reads it, so no field exists unread.
+
+`fid derive` refuses: a board that names no target or one that is not a row; a
+node whose `target` is neither the board's target id nor its triple; an
+interface that is a radio some target carries (`wifi`, `ble`, `ieee802154`) on
+a node whose target has none; a board connected by `native-usb` whose target has
+no native USB. ADC input limit and GPIO current come from the target row unless
+the board declares its own.

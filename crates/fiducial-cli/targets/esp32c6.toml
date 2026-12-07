@@ -1,0 +1,24 @@
+# Espressif ESP32-C6 (RISC-V RV32IMAC single core plus a low-power core).
+# Facts from the ESP32-C6 Series Datasheet (Espressif): 12-bit ADC, Wi-Fi 6,
+# Bluetooth LE, IEEE 802.15.4 (Thread, Zigbee), USB Serial/JTAG. No pin current
+# is stated here: a `switched-supply` wire on a C6 board is refused until one is.
+id     = "esp32c6"
+family = "esp32"
+arch   = "riscv32"
+source = "ESP32-C6 Series Datasheet (Espressif)"
+
+[toolchain]
+triple     = "riscv32imac-unknown-none-elf"
+channel    = "stable"
+installer  = "rustup"
+build_std  = []
+components = ["rust-src", "rustfmt", "clippy"]
+
+[memory]
+ram_kib = 512
+
+[facts]
+adc_bits        = 12
+adc_input_max_v = 3.3
+radios          = ["wifi", "ble", "ieee802154"]
+native_usb      = true

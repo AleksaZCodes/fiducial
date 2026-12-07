@@ -1,0 +1,24 @@
+# STMicroelectronics STM32F401 (Cortex-M4F). Facts from the STM32F401xD/xE
+# datasheet (ST): 12-bit ADC, USB OTG full speed, 25 mA absolute maximum sunk or
+# sourced by one I/O. RAM is the 96 KiB of the xD/xE parts. No radio.
+id     = "stm32f401"
+family = "stm32"
+arch   = "armv7em"
+source = "STM32F401xD/xE datasheet (ST)"
+
+[toolchain]
+triple     = "thumbv7em-none-eabihf"
+channel    = "stable"
+installer  = "rustup"
+build_std  = []
+components = ["rust-src", "rustfmt", "clippy"]
+
+[memory]
+ram_kib = 96
+
+[facts]
+adc_bits        = 12
+adc_input_max_v = 3.3
+radios          = []
+gpio_max_ma     = 25
+native_usb      = true

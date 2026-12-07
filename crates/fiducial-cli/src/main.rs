@@ -34,6 +34,7 @@ mod protocol;
 mod schema;
 mod security;
 mod shadow;
+mod targets;
 mod templates;
 mod thesis;
 mod topology;

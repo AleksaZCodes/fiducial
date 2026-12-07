@@ -256,6 +256,7 @@ pub fn validate(
     rel: &str,
     h: &Hardware,
     lib: &BTreeMap<String, ModuleDef>,
+    targets: &BTreeMap<String, crate::targets::Target>,
 ) -> Vec<String> {
     let mut out = Vec::new();
     let at = |m: String| format!("{rel}: {m}");
@@ -297,6 +298,57 @@ pub fn validate(
         )));
     }
 
+    let target = crate::targets::of_board(mcu, targets);
+    match (&mcu.target, target) {
+        (None, _) => out.push(at(format!(
+            "{} names no `target`: a board says which MCU part it carries (one of {})",
+            mcu.name,
+            targets.keys().cloned().collect::<Vec<_>>().join(", ")
+        ))),
+        (Some(id), None) => out.push(at(format!(
+            "{} names target `{id}`, which is not a target row ({}); a product adds one in {}/{id}.toml",
+            mcu.name,
+            targets.keys().cloned().collect::<Vec<_>>().join(", "),
+            crate::targets::PRODUCT_TARGETS
+        ))),
+        _ => {}
+    }
+    if let Some(tgt) = target {
+        if let Some(said) = node.target.as_deref() {
+            if said != tgt.id && said != tgt.toolchain.triple {
+                out.push(at(format!(
+                    "node `{}` says target `{said}`, and its board {} carries a `{}` ({})",
+                    node.id, mcu.name, tgt.id, tgt.toolchain.triple
+                )));
+            }
+        }
+        if mcu.connection.as_deref() == Some("native-usb") && !tgt.facts.native_usb {
+            out.push(at(format!(
+                "{} connects by native USB, and target `{}` has no native USB",
+                mcu.name, tgt.id
+            )));
+        }
+        let radios = crate::targets::radio_names(targets);
+        for bus in t.bus.iter() {
+            for e in &bus.connect {
+                if let Some((n, iface)) = e.split_once('.') {
+                    if n == node.id
+                        && radios.contains(iface)
+                        && !tgt.facts.radios.iter().any(|r| r == iface)
+                    {
+                        out.push(at(format!(
+                            "bus `{}`: node `{}` uses `{iface}`, and {} carries no {iface} radio (it has {})",
+                            bus.id,
+                            node.id,
+                            tgt.id,
+                            if tgt.facts.radios.is_empty() { "none".to_string() } else { tgt.facts.radios.join(", ") }
+                        )));
+                    }
+                }
+            }
+        }
+    }
+
     for (id, d) in &defs {
         for (name, p) in &d.pins {
             if let Some(v) = p.output_v {
@@ -325,6 +377,7 @@ pub fn validate(
         }
     }
 
+    let limits = crate::targets::board_limits(mcu, targets);
     let mut mcu_pin_net: BTreeMap<String, String> = BTreeMap::new();
     for w in &h.wire {
         if w.ends.len() < 2 {
@@ -420,14 +473,14 @@ pub fn validate(
         }
         if usage == "analog-in" {
             out.extend(
-                adc_range_problems(h, &defs, mcu, w, pin)
+                adc_range_problems(h, &defs, mcu, limits.0, w, pin)
                     .into_iter()
                     .map(&at),
             );
         }
         if usage == "switched-supply" {
             out.extend(
-                switched_supply_problems(&defs, mcu, w, pin)
+                switched_supply_problems(&defs, mcu, limits.1, w, pin)
                     .into_iter()
                     .map(&at),
             );
@@ -608,10 +661,11 @@ fn adc_range_problems(
     h: &Hardware,
     defs: &BTreeMap<&str, ModuleDef>,
     mcu: &ModuleDef,
+    adc_max_v: Option<f64>,
     w: &Wire,
     pin: &str,
 ) -> Vec<String> {
-    let Some(limit) = mcu.adc_max_v else {
+    let Some(limit) = adc_max_v else {
         return vec![];
     };
     let Some((v, from)) = net_max_v(h, defs, &w.net, 0) else {
@@ -631,13 +685,14 @@ fn adc_range_problems(
 fn switched_supply_problems(
     defs: &BTreeMap<&str, ModuleDef>,
     mcu: &ModuleDef,
+    gpio_max_ma: Option<f64>,
     w: &Wire,
     pin: &str,
 ) -> Vec<String> {
     let mut out = Vec::new();
-    let Some(limit) = mcu.gpio_max_ma else {
+    let Some(limit) = gpio_max_ma else {
         return vec![format!(
-            "wire `{}`: {} declares no `gpio_max_ma`, so a GPIO cannot be shown able to power a module",
+            "wire `{}`: {} and its target declare no `gpio_max_ma`, so a GPIO cannot be shown able to power a module",
             w.net, mcu.name
         )];
     };
@@ -1197,6 +1252,7 @@ ends = ["mcu.GPIO18", "relays.IN1"]
             "hw.toml",
             &h,
             &library(std::path::Path::new("/nonexistent")).unwrap(),
+            &crate::targets::library(std::path::Path::new("/nonexistent")).unwrap(),
         )
         .join("\n")
     }
@@ -1262,6 +1318,7 @@ ends = ["mcu.GPIO18", "relays.IN1"]
             // radio and the pins decide what is reported.
             if wifi { "connect = [\"srv.i2c0\"]\n\n[[bus]]\nid = \"net\"\ntype = \"ip\"\nconnect = [\"n.wifi\", \"srv.eth0\"]" } else { "connect = [\"srv.i2c0\"]" },
         );
+        let topo = topo.replace("riscv32imac-unknown-none-elf", "esp32s3");
         let t: Topology = toml::from_str(&topo).unwrap();
         let h: Hardware = toml::from_str(&format!(
             "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n\
@@ -1274,6 +1331,7 @@ ends = ["mcu.GPIO18", "relays.IN1"]
             "hw.toml",
             &h,
             &library(std::path::Path::new("/nonexistent")).unwrap(),
+            &crate::targets::library(std::path::Path::new("/nonexistent")).unwrap(),
         )
         .join("\n")
     }
@@ -1423,7 +1481,15 @@ ends = ["mcu.GPIO18", "relays.IN1"]
             "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n[[module]]\nid = \"mcu\"\npart = \"odd-board\"\n",
         )
         .unwrap();
-        let out = validate(&t, &t.node[0], "hw.toml", &h, &lib).join("\n");
+        let out = validate(
+            &t,
+            &t.node[0],
+            "hw.toml",
+            &h,
+            &lib,
+            &crate::targets::library(dir.path()).unwrap(),
+        )
+        .join("\n");
         assert!(
             out.contains("carrier-pigeon") && out.contains("native-usb"),
             "{out}"
@@ -1505,5 +1571,106 @@ ends = ["mcu.GPIO18", "relays.IN1"]
              [[wire]]\nnet = \"SW\"\nuse = \"switched-supply\"\nends = [\"mcu.GPIO5\", \"sp.VCC\"]\n",
         );
         assert!(c6.contains("gpio_max_ma"), "{c6}");
+    }
+
+    /// Validate a node whose board is a product-local entry derived from the
+    /// S3 one, with `edit` applied to its text, on a topology with `bus`.
+    fn board_check(edit: impl Fn(String) -> String, node_target: &str, extra_bus: &str) -> String {
+        board_check_with(edit, |t| t, node_target, extra_bus)
+    }
+
+    fn board_check_with(
+        edit: impl Fn(String) -> String,
+        edit_target: impl Fn(String) -> String,
+        node_target: &str,
+        extra_bus: &str,
+    ) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let tdir = dir.path().join(crate::targets::PRODUCT_TARGETS);
+        std::fs::create_dir_all(&tdir).unwrap();
+        std::fs::write(
+            tdir.join("esp32s3.toml"),
+            edit_target(include_str!("../targets/esp32s3.toml").to_string()),
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join(PRODUCT_MODULES)).unwrap();
+        let board = edit(
+            include_str!("../modules/esp32-s3-devkitc-1.toml")
+                .replace("id     = \"esp32-s3-devkitc-1\"", "id     = \"my-board\""),
+        );
+        std::fs::write(dir.path().join(PRODUCT_MODULES).join("b.toml"), board).unwrap();
+        let topo = TOPO
+            .replace("riscv32imac-unknown-none-elf", node_target)
+            .replace(
+                "connect = [\"n.i2c0\"]",
+                &format!("connect = [\"srv.i2c0\"]{extra_bus}"),
+            );
+        let t: Topology = toml::from_str(&topo).unwrap();
+        let h: Hardware = toml::from_str(
+            "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n[[module]]\nid = \"mcu\"\npart = \"my-board\"\n",
+        )
+        .unwrap();
+        validate(
+            &t,
+            &t.node[0],
+            "hw.toml",
+            &h,
+            &library(dir.path()).unwrap(),
+            &crate::targets::library(dir.path()).unwrap(),
+        )
+        .join("\n")
+    }
+
+    const WIFI: &str =
+        "\n\n[[bus]]\nid = \"net\"\ntype = \"ip\"\nconnect = [\"n.wifi\", \"srv.eth0\"]";
+
+    #[test]
+    fn a_board_names_a_target_that_exists_and_the_node_agrees_with_it() {
+        assert!(board_check(|b| b, "esp32s3", "").is_empty());
+        assert!(
+            board_check(|b| b, "xtensa-esp32s3-none-elf", "").is_empty(),
+            "the triple is also a name"
+        );
+        let none = board_check(|b| b.replace("target = \"esp32s3\"\n", ""), "esp32s3", "");
+        assert!(
+            none.contains("names no `target`") && none.contains("esp32s3"),
+            "{none}"
+        );
+        let unknown = board_check(|b| b.replace("\"esp32s3\"", "\"esp32x9\""), "esp32x9", "");
+        assert!(
+            unknown.contains("esp32x9") && unknown.contains("firmware/targets/esp32x9.toml"),
+            "{unknown}"
+        );
+        let wrong = board_check(|b| b, "riscv32imac-unknown-none-elf", "");
+        assert!(
+            wrong.contains("node `n` says target") && wrong.contains("esp32s3"),
+            "{wrong}"
+        );
+    }
+
+    #[test]
+    fn an_interface_the_target_has_no_radio_for_is_refused() {
+        // The S3 has Wi-Fi; make the same board claim a chip without one.
+        assert!(board_check(|b| b, "esp32s3", WIFI).is_empty());
+        let out = board_check(|b| b.replace("\"esp32s3\"", "\"rp2040\""), "rp2040", WIFI);
+        assert!(
+            out.contains("wifi") && out.contains("rp2040") && out.contains("no wifi radio"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn native_usb_needs_a_target_with_native_usb() {
+        assert!(board_check(|b| b, "esp32s3", "").is_empty());
+        let out = board_check_with(
+            |b| b,
+            |t| t.replace("native_usb      = true", "native_usb      = false"),
+            "esp32s3",
+            "",
+        );
+        assert!(
+            out.contains("native USB") && out.contains("esp32s3"),
+            "{out}"
+        );
     }
 }

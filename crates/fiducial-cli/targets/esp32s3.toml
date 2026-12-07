@@ -1,0 +1,25 @@
+# Espressif ESP32-S3 (Xtensa LX7, dual core). Facts from the ESP32-S3 Series
+# Datasheet (Espressif): ADC (two SAR units, 12-bit), Wi-Fi 4 and Bluetooth LE,
+# USB OTG and USB Serial/JTAG, and the DC characteristics for pin current.
+# The Xtensa toolchain comes from `espup`, not rustup.
+id     = "esp32s3"
+family = "esp32"
+arch   = "xtensa"
+source = "ESP32-S3 Series Datasheet (Espressif)"
+
+[toolchain]
+triple     = "xtensa-esp32s3-none-elf"
+channel    = "esp"
+installer  = "espup"
+build_std  = ["core", "alloc"]
+components = ["rust-src"]
+
+[memory]
+ram_kib = 512
+
+[facts]
+adc_bits        = 12
+adc_input_max_v = 3.3
+radios          = ["wifi", "ble"]
+gpio_max_ma     = 40
+native_usb      = true

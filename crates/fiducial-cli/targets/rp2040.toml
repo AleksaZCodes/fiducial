@@ -1,0 +1,24 @@
+# Raspberry Pi RP2040 (dual Cortex-M0+). Facts from the RP2040 Datasheet
+# (Raspberry Pi): 12-bit ADC on GPIO26–29, USB 1.1 device, pad drive strength up
+# to 12 mA. No radio.
+id     = "rp2040"
+family = "rp2"
+arch   = "armv6m"
+source = "RP2040 Datasheet (Raspberry Pi)"
+
+[toolchain]
+triple     = "thumbv6m-none-eabi"
+channel    = "stable"
+installer  = "rustup"
+build_std  = []
+components = ["rust-src", "rustfmt", "clippy"]
+
+[memory]
+ram_kib = 264
+
+[facts]
+adc_bits        = 12
+adc_input_max_v = 3.3
+radios          = []
+gpio_max_ma     = 12
+native_usb      = true
