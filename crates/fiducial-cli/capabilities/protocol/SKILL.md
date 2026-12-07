@@ -64,6 +64,23 @@ Both sides get `USB_VENDOR_ID` and `USB_PRODUCT_ID`. A literal ID in
 `Config::new(…)` or a `usbVendorId:` filter fails derive (`// fid: allow-usb`
 for a deliberate one).
 
+## Fixed-length arrays
+
+A field with `count = N` is `N` values of its `type`, one after another:
+
+```toml
+fields = [
+  { name = "seq", type = "u8" },
+  { name = "centi_celsius", type = "i32", scale = 0.01, unit = "°C", count = 40 },
+]
+```
+
+Rust gets `[i32; 40]`, TypeScript a `number[]`, and `LEN` and every later
+offset grow by `40 × 4`. The TypeScript `encode` throws for any other length.
+`count = 0`, a message longer than a frame's payload (65535 bytes), and a
+`[[band]]` on an array fail derive. With a `scale`, the `<message>Values`
+helper maps every element.
+
 ## What is derived
 
 | File | For | Gives |
