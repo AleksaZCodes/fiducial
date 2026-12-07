@@ -1,0 +1,16 @@
+# MQ-135 gas sensor breakout (heater + SnO2 element, load resistor and a
+# comparator on the board). The heater needs 5 V; AOUT follows the gas level up to
+# roughly the supply voltage, so it must not meet a 3.3 V ADC pin without a divider.
+# No price: no vendor page has been read for this entry yet.
+id     = "mq135-module"
+name   = "MQ-135 gas sensor module"
+kind   = "sensor"
+protocol = "analog"
+supply = 5.0
+source = "MQ-135 datasheet (Winsen / Hanwei) and the breakout's product page"
+
+[pins]
+VCC = { roles = ["power"] }
+GND = { roles = ["ground"] }
+AOUT = { roles = ["analog-out"] }
+DOUT = { roles = ["digital-out"] }

@@ -93,6 +93,21 @@ product's own in `hardware/modules/<id>.toml`, same shape, pin roles included.
 An entry there with a platform id replaces it. A controller the platform has
 never heard of is a file, not a release.
 
+An entry's optional fields:
+
+- `price = { rsd, vendor, url, checked }` — only with a vendor page and the
+  date it was read. An entry without one is *unpriced*: the bill of materials
+  prints `unpriced`, leaves it out of the total and names it under the total.
+- `target` and `connection` on a `kind = "mcu"` board — the MCU part
+  (`esp32s3`) and how it is flashed (`native-usb`, `uart-bridge`, `swd`).
+- a pin's `blocked_by = "wifi"` — the pin (an ADC2 pin on the ESP32-S3) stops
+  working while that radio is on. An `analog-in` wire on it is refused when the
+  node has a bus ending at `<node>.wifi`.
+- `[parameters]` and a pin `repeat` — a pin named `LEVEL{n}` with
+  `repeat = "electrodes"` becomes `LEVEL1…LEVELN`, with N from the instance's
+  `parameters = { electrodes = 5 }` or the default, and a value outside
+  `min`/`max` is refused.
+
 ## What it does not do
 
 It picks no parts and adds nothing to make a check pass. It does not model the

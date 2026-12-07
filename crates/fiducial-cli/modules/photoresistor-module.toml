@@ -1,0 +1,15 @@
+# Photoresistor (LDR) breakout: the LDR in a divider with a fixed resistor, an
+# analog output that falls as light rises, and a comparator output.
+# No price: no vendor page has been read for this entry yet.
+id     = "photoresistor-module"
+name   = "Photoresistor (LDR) module"
+kind   = "sensor"
+protocol = "analog"
+supply = 3.3
+source = "LDR breakout product page (GL5528-class photoresistor datasheet)"
+
+[pins]
+VCC = { roles = ["power"] }
+GND = { roles = ["ground"] }
+AOUT = { roles = ["analog-out"] }
+DOUT = { roles = ["digital-out"] }

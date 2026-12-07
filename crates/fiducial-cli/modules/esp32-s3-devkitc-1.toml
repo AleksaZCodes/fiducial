@@ -1,0 +1,53 @@
+# Espressif ESP32-S3-DevKitC-1 (ESP32-S3-WROOM-1) — roles from the ESP32-S3
+# datasheet's pin overview and strapping-pin sections, and the board's user guide:
+#   ADC1 on GPIO1–10; ADC2 on GPIO11–20, unusable while Wi-Fi is on (`blocked_by`);
+#   strapping pins GPIO0, GPIO3, GPIO45, GPIO46; USB D-/D+ on GPIO19/GPIO20;
+#   the boot ROM prints on UART0 TX (GPIO43), RX is GPIO44;
+#   GPIO22–37 are not on the header (22–25 do not exist, 26–32 carry the flash,
+#   33–37 the octal PSRAM of some modules), so the entry has no such pins.
+# No price: no vendor page has been read for this entry yet.
+id     = "esp32-s3-devkitc-1"
+name   = "ESP32-S3-DevKitC-1 (WROOM-1)"
+kind   = "mcu"
+supply = 3.3
+target = "esp32s3"
+connection = "native-usb"
+source = "ESP32-S3 Series Datasheet (Espressif), pin overview and strapping pins; ESP32-S3-DevKitC-1 user guide"
+
+[pins]
+GPIO0 = { gpio = 0, roles = ["strapping"] }
+GPIO1 = { gpio = 1, roles = ["adc"] }
+GPIO2 = { gpio = 2, roles = ["adc"] }
+GPIO3 = { gpio = 3, roles = ["strapping", "adc"] }
+GPIO4 = { gpio = 4, roles = ["adc"] }
+GPIO5 = { gpio = 5, roles = ["adc"] }
+GPIO6 = { gpio = 6, roles = ["adc"] }
+GPIO7 = { gpio = 7, roles = ["adc"] }
+GPIO8 = { gpio = 8, roles = ["adc"] }
+GPIO9 = { gpio = 9, roles = ["adc"] }
+GPIO10 = { gpio = 10, roles = ["adc"] }
+GPIO11 = { gpio = 11, roles = ["adc"], blocked_by = "wifi" }
+GPIO12 = { gpio = 12, roles = ["adc"], blocked_by = "wifi" }
+GPIO13 = { gpio = 13, roles = ["adc"], blocked_by = "wifi" }
+GPIO14 = { gpio = 14, roles = ["adc"], blocked_by = "wifi" }
+GPIO15 = { gpio = 15, roles = ["adc"], blocked_by = "wifi" }
+GPIO16 = { gpio = 16, roles = ["adc"], blocked_by = "wifi" }
+GPIO17 = { gpio = 17, roles = ["adc"], blocked_by = "wifi" }
+GPIO18 = { gpio = 18, roles = ["adc"], blocked_by = "wifi" }
+GPIO19 = { gpio = 19, roles = ["usb", "adc"], blocked_by = "wifi" }
+GPIO20 = { gpio = 20, roles = ["usb", "adc"], blocked_by = "wifi" }
+GPIO21 = { gpio = 21, roles = [] }
+GPIO38 = { gpio = 38, roles = [] }
+GPIO39 = { gpio = 39, roles = [] }
+GPIO40 = { gpio = 40, roles = [] }
+GPIO41 = { gpio = 41, roles = [] }
+GPIO42 = { gpio = 42, roles = [] }
+GPIO47 = { gpio = 47, roles = [] }
+GPIO48 = { gpio = 48, roles = [] }
+GPIO43 = { gpio = 43, roles = ["boot-driven"] }
+GPIO44 = { gpio = 44, roles = ["uart0-rx"] }
+GPIO45 = { gpio = 45, roles = ["strapping"] }
+GPIO46 = { gpio = 46, roles = ["strapping"] }
+"3V3" = { roles = ["power"] }
+"5V"  = { roles = ["power"] }
+GND   = { roles = ["ground"] }

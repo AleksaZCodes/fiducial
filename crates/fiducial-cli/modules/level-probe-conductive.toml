@@ -1,0 +1,21 @@
+# Conductive water-level probe: one common electrode driven from a switched
+# supply, and N level electrodes at rising heights. Water between the common
+# electrode and a level electrode pulls that electrode high; each level electrode
+# is read as an analog input and needs a pull-down to ground so a dry one reads
+# low. N is the instance's `electrodes` parameter. The common electrode is
+# powered only for a reading, so direct current does not plate the probe.
+# No price: no vendor page has been read for this entry yet.
+id     = "level-probe-conductive"
+name   = "Conductive level probe"
+kind   = "sensor"
+protocol = "analog"
+supply = 3.3
+source = "Conductive liquid-level probe; the circuit is the datasheet-free one described above"
+
+[parameters]
+electrodes = { default = 3, min = 1, max = 8 }
+
+[pins]
+COMMON = { roles = ["power", "switched-supply"] }
+GND = { roles = ["ground"] }
+"LEVEL{n}" = { roles = ["analog-out", "needs-pull-down"], repeat = "electrodes" }

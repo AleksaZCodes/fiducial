@@ -20,21 +20,27 @@ const LIBRARY: &[&str] = &[
     include_str!("../modules/buzzer-active-3v3.toml"),
     include_str!("../modules/capacitive-soil-v1.2.toml"),
     include_str!("../modules/contact-aux.toml"),
+    include_str!("../modules/dht22-module.toml"),
     include_str!("../modules/ds18b20-probe.toml"),
     include_str!("../modules/esp32-c6-devkitc-1.toml"),
+    include_str!("../modules/esp32-s3-devkitc-1.toml"),
     include_str!("../modules/float-switch-vertical.toml"),
+    include_str!("../modules/level-probe-conductive.toml"),
     include_str!("../modules/modbus-soil-probe.toml"),
     include_str!("../modules/modbus-temp-probe.toml"),
+    include_str!("../modules/mq135-module.toml"),
+    include_str!("../modules/photoresistor-module.toml"),
     include_str!("../modules/relay-2ch-opto.toml"),
     include_str!("../modules/relay-4ch-opto.toml"),
     include_str!("../modules/rohm-bh1750.toml"),
     include_str!("../modules/seeed-rs485-breakout-xiao.toml"),
     include_str!("../modules/seeed-xiao-esp32c6.toml"),
     include_str!("../modules/sensirion-scd41.toml"),
+    include_str!("../modules/soil-probe-resistive.toml"),
     include_str!("../modules/supply-5v-din-mp15s.toml"),
 ];
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModuleDef {
     pub id: String,
@@ -47,11 +53,37 @@ pub struct ModuleDef {
     #[serde(default)]
     pub supply: Option<f64>,
     pub source: String,
-    pub price: Price,
+    /// What the part costs, with the vendor page and the date it was read.
+    /// Absent when no vendor page has been read: an entry without a cited
+    /// price has no price, and the bill of materials says so rather than
+    /// counting it as free.
+    #[serde(default)]
+    pub price: Option<Price>,
+    /// The target (MCU part) of a `kind = "mcu"` board, by target id.
+    #[serde(default)]
+    pub target: Option<String>,
+    /// How a board is flashed and read: `native-usb`, `uart-bridge` or
+    /// `swd`. Only a board has one.
+    #[serde(default)]
+    pub connection: Option<String>,
+    /// Numbers a product chooses per instance (`[[module]] parameters`), such
+    /// as how many electrodes a level probe has. A pin whose name holds `{n}`
+    /// is repeated once for each value from 1 to the parameter named by its
+    /// `repeat`.
+    #[serde(default)]
+    pub parameters: BTreeMap<String, Parameter>,
     pub pins: BTreeMap<String, PinDef>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Parameter {
+    pub default: u32,
+    pub min: u32,
+    pub max: u32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Price {
     pub rsd: f64,
@@ -61,13 +93,22 @@ pub struct Price {
     pub checked: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PinDef {
     #[serde(default)]
     pub gpio: Option<u8>,
     #[serde(default)]
     pub roles: Vec<String>,
+    /// A radio that makes this pin unusable while it is on (`wifi` for an
+    /// ADC2 pin on an ESP32). Whether a node uses the radio comes from the
+    /// topology, so the library only states the fact.
+    #[serde(default)]
+    pub blocked_by: Option<String>,
+    /// Name of a module parameter: this pin is repeated that many times, and
+    /// its name holds `{n}`.
+    #[serde(default)]
+    pub repeat: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -96,6 +137,8 @@ pub struct Module {
     pub part: String,
     #[serde(default)]
     pub price_rsd: Option<f64>,
+    #[serde(default)]
+    pub parameters: BTreeMap<String, u32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -188,6 +231,20 @@ pub fn validate(
     let mut out = Vec::new();
     let at = |m: String| format!("{rel}: {m}");
     let modules: BTreeMap<&str, &Module> = h.module.iter().map(|m| (m.id.as_str(), m)).collect();
+    // Each module's pins as this instance has them: a parameter such as the
+    // number of electrodes repeats a pin, so two instances of one part can
+    // differ.
+    let mut defs: BTreeMap<&str, ModuleDef> = BTreeMap::new();
+    for m in &h.module {
+        if let Some(d) = lib.get(&m.part) {
+            match instance_def(d, &m.parameters) {
+                Ok(i) => {
+                    defs.insert(m.id.as_str(), i);
+                }
+                Err(e) => out.push(at(format!("module `{}`: {e}", m.id))),
+            }
+        }
+    }
     for m in &h.module {
         if !lib.contains_key(&m.part) {
             out.push(at(format!(
@@ -198,10 +255,7 @@ pub fn validate(
             )));
         }
     }
-    let Some(mcu) = modules
-        .get(h.board.mcu.as_str())
-        .and_then(|m| lib.get(&m.part))
-    else {
+    let Some(mcu) = defs.get(h.board.mcu.as_str()) else {
         out.push(at(format!(
             "[board] mcu = \"{}\" is not a declared module from the library",
             h.board.mcu
@@ -228,7 +282,7 @@ pub fn validate(
                 )));
                 continue;
             };
-            let Some(def) = modules.get(mid).and_then(|m| lib.get(&m.part)) else {
+            let Some(def) = defs.get(mid) else {
                 out.push(at(format!(
                     "wire `{}`: `{mid}` is not a declared module",
                     w.net
@@ -296,6 +350,18 @@ pub fn validate(
                 w.net, mcu.name, mcu.source
             )));
         }
+        if usage == "analog-in" {
+            if let Some(radio) = mcu.pins.get(pin).and_then(|p| p.blocked_by.as_deref()) {
+                let on = format!("{}.{radio}", node.id);
+                if t.bus.iter().any(|b| b.connect.iter().any(|e| *e == on)) {
+                    out.push(at(format!(
+                        "wire `{}`: an analog input on {} pin {pin}, which stops working while \
+                         {radio} is on, and node `{}` uses {radio} — move it to an ADC1 pin — {}",
+                        w.net, mcu.name, node.id, mcu.source
+                    )));
+                }
+            }
+        }
         if usage == "output" {
             if let Some(r) = roles.iter().find(|r| *r == "strapping" || *r == "usb") {
                 out.push(at(format!(
@@ -326,13 +392,7 @@ pub fn validate(
             .collect();
         let signal = |e: &String| {
             e.split_once('.')
-                .and_then(|(mid, pin)| {
-                    modules
-                        .get(mid)
-                        .and_then(|m| lib.get(&m.part))?
-                        .pins
-                        .get(pin)
-                })
+                .and_then(|(mid, pin)| defs.get(mid)?.pins.get(pin))
                 .is_some_and(|p| !p.roles.iter().any(|r| r == "power" || r == "ground"))
         };
         let wired = speaking.iter().any(|m| {
@@ -360,11 +420,7 @@ pub fn validate(
             let Some((mid, _)) = e.split_once('.') else {
                 continue;
             };
-            let Some(a) = modules
-                .get(mid)
-                .and_then(|m| lib.get(&m.part))
-                .and_then(|d| d.i2c_address)
-            else {
+            let Some(a) = defs.get(mid).and_then(|d| d.i2c_address) else {
                 continue;
             };
             if let Some(other) = at_address.insert(a, mid) {
@@ -381,7 +437,7 @@ pub fn validate(
     for w in &h.wire {
         let rail = w.ends.iter().find_map(|e| {
             let (mid, pin) = e.split_once('.')?;
-            let def = modules.get(mid).and_then(|m| lib.get(&m.part))?;
+            let def = defs.get(mid)?;
             let power = def.pins.get(pin)?.roles.iter().any(|r| r == "power");
             if !power {
                 return None;
@@ -402,7 +458,7 @@ pub fn validate(
             let Some((mid, pin)) = e.split_once('.') else {
                 continue;
             };
-            let Some(def) = modules.get(mid).and_then(|m| lib.get(&m.part)) else {
+            let Some(def) = defs.get(mid) else {
                 continue;
             };
             let power = def
@@ -437,8 +493,58 @@ pub fn validate(
 
 pub fn price(m: &Module, lib: &BTreeMap<String, ModuleDef>) -> f64 {
     m.price_rsd
-        .or_else(|| lib.get(&m.part).map(|d| d.price.rsd))
+        .or_else(|| lib.get(&m.part)?.price.as_ref().map(|p| p.rsd))
         .unwrap_or(0.0)
+}
+
+/// Modules in a declaration that have no price anywhere. The bill of
+/// materials lists them and the total leaves them out.
+pub fn unpriced(h: &Hardware, lib: &BTreeMap<String, ModuleDef>) -> Vec<String> {
+    h.module
+        .iter()
+        .filter(|m| m.price_rsd.is_none() && lib.get(&m.part).is_some_and(|d| d.price.is_none()))
+        .map(|m| m.part.clone())
+        .collect()
+}
+
+/// A part's pins for one instance: repeated pins expanded by the instance's
+/// parameter, or its default. Errors are reported by [`validate`].
+pub fn instance_def(def: &ModuleDef, given: &BTreeMap<String, u32>) -> Result<ModuleDef, String> {
+    let mut out = def.clone();
+    out.pins.clear();
+    for (name, p) in &def.pins {
+        let Some(param) = &p.repeat else {
+            if name.contains("{n}") {
+                return Err(format!("pin `{name}` has `{{n}}` but no `repeat`"));
+            }
+            out.pins.insert(name.clone(), p.clone());
+            continue;
+        };
+        let Some(spec) = def.parameters.get(param) else {
+            return Err(format!(
+                "pin `{name}` repeats by `{param}`, which {} does not declare",
+                def.name
+            ));
+        };
+        if !name.contains("{n}") {
+            return Err(format!(
+                "pin `{name}` repeats but has no `{{n}}` in its name"
+            ));
+        }
+        let n = given.get(param).copied().unwrap_or(spec.default);
+        if n < spec.min || n > spec.max {
+            return Err(format!(
+                "parameter `{param}` is {n}; {} takes {} to {}",
+                def.name, spec.min, spec.max
+            ));
+        }
+        for i in 1..=n {
+            let mut q = p.clone();
+            q.repeat = None;
+            out.pins.insert(name.replace("{n}", &i.to_string()), q);
+        }
+    }
+    Ok(out)
 }
 
 pub fn bom_total(h: &Hardware, lib: &BTreeMap<String, ModuleDef>) -> f64 {
@@ -453,17 +559,44 @@ pub fn render_bom(h: &Hardware, lib: &BTreeMap<String, ModuleDef>, rel: &str) ->
     let mut s = format!("# Derived by fid-topology from {rel} — do not edit.\npart,name,qty,each_rsd,total_rsd,vendor,url,checked\n");
     for (part, (qty, m)) in &by {
         let Some(d) = lib.get(*part) else { continue };
-        let each = price(m, lib);
+        let (each, vendor, url, checked) = match (&d.price, m.price_rsd) {
+            (Some(p), _) => (
+                price(m, lib).to_string(),
+                p.vendor.clone(),
+                p.url.clone().unwrap_or_default(),
+                p.checked.clone(),
+            ),
+            (None, Some(v)) => (v.to_string(), String::new(), String::new(), String::new()),
+            (None, None) => (
+                "unpriced".into(),
+                String::new(),
+                String::new(),
+                String::new(),
+            ),
+        };
+        let total = if each == "unpriced" {
+            "unpriced".to_string()
+        } else {
+            format!("{:.0}", price(m, lib) * *qty as f64)
+        };
+        let each = if each == "unpriced" {
+            each
+        } else {
+            format!("{:.0}", price(m, lib))
+        };
         s.push_str(&format!(
-            "{part},\"{}\",{qty},{each:.0},{:.0},\"{}\",{},{}\n",
-            d.name,
-            each * *qty as f64,
-            d.price.vendor,
-            d.price.url.clone().unwrap_or_default(),
-            d.price.checked
+            "{part},\"{}\",{qty},{each},{total},\"{vendor}\",{url},{checked}\n",
+            d.name
         ));
     }
     s.push_str(&format!("total,,,,{:.0},,,\n", bom_total(h, lib)));
+    let missing = unpriced(h, lib);
+    if !missing.is_empty() {
+        s.push_str(&format!(
+            "# not in the total, no cited price: {}\n",
+            missing.join(", ")
+        ));
+    }
     s
 }
 
@@ -924,5 +1057,159 @@ ends = ["mcu.GPIO18", "relays.IN1"]
             e.contains("runs at 3.3 V, and its VDD is on `3V3` at 5 V"),
             "{e}"
         );
+    }
+
+    fn s3(wires: &str, extra: &str, wifi: bool) -> String {
+        let topo = TOPO.replace(
+            "connect = [\"n.i2c0\"]",
+            // The i2c bus is moved off the node under test, so only the
+            // radio and the pins decide what is reported.
+            if wifi { "connect = [\"srv.i2c0\"]\n\n[[bus]]\nid = \"net\"\ntype = \"ip\"\nconnect = [\"n.wifi\", \"srv.eth0\"]" } else { "connect = [\"srv.i2c0\"]" },
+        );
+        let t: Topology = toml::from_str(&topo).unwrap();
+        let h: Hardware = toml::from_str(&format!(
+            "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n\
+             [[module]]\nid = \"mcu\"\npart = \"esp32-s3-devkitc-1\"\n{extra}\n{wires}"
+        ))
+        .unwrap();
+        validate(
+            &t,
+            &t.node[0],
+            "hw.toml",
+            &h,
+            &library(std::path::Path::new("/nonexistent")).unwrap(),
+        )
+        .join("\n")
+    }
+
+    const LDR: &str = "[[module]]\nid = \"ldr\"\npart = \"photoresistor-module\"\n";
+
+    #[test]
+    fn the_s3_entry_has_the_pin_facts_of_the_board() {
+        let lib = library(std::path::Path::new("/nonexistent")).unwrap();
+        let s3 = &lib["esp32-s3-devkitc-1"];
+        assert_eq!(s3.target.as_deref(), Some("esp32s3"));
+        assert_eq!(s3.connection.as_deref(), Some("native-usb"));
+        for n in 1..=10 {
+            let p = &s3.pins[&format!("GPIO{n}")];
+            assert!(
+                p.roles.contains(&"adc".to_string()) && p.blocked_by.is_none(),
+                "GPIO{n}"
+            );
+        }
+        for n in 11..=20 {
+            assert_eq!(
+                s3.pins[&format!("GPIO{n}")].blocked_by.as_deref(),
+                Some("wifi"),
+                "GPIO{n}"
+            );
+        }
+        for n in [0, 3, 45, 46] {
+            assert!(s3.pins[&format!("GPIO{n}")]
+                .roles
+                .contains(&"strapping".to_string()));
+        }
+        assert!(s3.pins["GPIO19"].roles.contains(&"usb".to_string()));
+        assert!(s3.pins["GPIO20"].roles.contains(&"usb".to_string()));
+        assert!(s3.pins["GPIO43"].roles.contains(&"boot-driven".to_string()));
+        assert!(s3.pins["GPIO44"].roles.contains(&"uart0-rx".to_string()));
+        for n in 22..=37 {
+            assert!(
+                !s3.pins.contains_key(&format!("GPIO{n}")),
+                "GPIO{n} is not on the header"
+            );
+        }
+        assert!(s3.price.is_none(), "no price without a cited vendor page");
+    }
+
+    #[test]
+    fn the_s3_refuses_an_output_on_a_strapping_pin() {
+        let wires = format!(
+            "{LDR}[[wire]]\nnet = \"R\"\nuse = \"output\"\nends = [\"mcu.GPIO0\", \"ldr.DOUT\"]\n"
+        );
+        let out = s3(&wires, "", false);
+        assert!(out.contains("strapping") && out.contains("GPIO0"), "{out}");
+    }
+
+    #[test]
+    fn an_adc2_input_is_refused_only_while_the_node_uses_wifi() {
+        let wires = format!(
+            "{LDR}[[wire]]\nnet = \"L\"\nuse = \"analog-in\"\nends = [\"mcu.GPIO12\", \"ldr.AOUT\"]\n"
+        );
+        let with = s3(&wires, "", true);
+        assert!(with.contains("GPIO12") && with.contains("wifi"), "{with}");
+        let off = s3(&wires, "", false);
+        assert!(off.is_empty(), "no radio: {off}");
+        let adc1 = wires.replace("GPIO12", "GPIO4");
+        assert!(s3(&adc1, "", true).is_empty(), "ADC1 is fine with Wi-Fi");
+    }
+
+    #[test]
+    fn a_level_probe_has_as_many_electrodes_as_its_parameter_says() {
+        let probe = |n: &str, last: u32| {
+            let wires: String = (1..=last)
+                .map(|i| {
+                    format!(
+                        "[[wire]]\nnet = \"W{i}\"\nuse = \"analog-in\"\nends = [\"mcu.GPIO{i}\", \"lp.LEVEL{i}\"]\n"
+                    )
+                })
+                .collect();
+            s3(
+                &wires,
+                &format!("[[module]]\nid = \"lp\"\npart = \"level-probe-conductive\"\n{n}"),
+                false,
+            )
+        };
+        assert!(probe("parameters = { electrodes = 5 }", 5).is_empty());
+        let out = probe("parameters = { electrodes = 3 }", 4);
+        assert!(out.contains("no pin `LEVEL4`"), "{out}");
+        let out = probe("parameters = { electrodes = 9 }", 1);
+        assert!(
+            out.contains("electrodes") && out.contains("1 to 8"),
+            "{out}"
+        );
+        assert!(probe("", 3).is_empty(), "the default is 3");
+    }
+
+    #[test]
+    fn an_unpriced_part_is_listed_and_not_counted() {
+        let lib = library(std::path::Path::new("/nonexistent")).unwrap();
+        let h: Hardware = toml::from_str(
+            "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n\
+             [[module]]\nid = \"mcu\"\npart = \"esp32-s3-devkitc-1\"\n\
+             [[module]]\nid = \"soil\"\npart = \"capacitive-soil-v1.2\"\n",
+        )
+        .unwrap();
+        assert_eq!(unpriced(&h, &lib), vec!["esp32-s3-devkitc-1".to_string()]);
+        assert_eq!(bom_total(&h, &lib), 200.0);
+        let bom = render_bom(&h, &lib, "hw.toml");
+        assert!(
+            bom.contains("esp32-s3-devkitc-1,\"ESP32-S3-DevKitC-1 (WROOM-1)\",1,unpriced,unpriced"),
+            "{bom}"
+        );
+        assert!(
+            bom.contains("not in the total, no cited price: esp32-s3-devkitc-1"),
+            "{bom}"
+        );
+    }
+
+    #[test]
+    fn every_library_entry_with_a_price_cites_vendor_and_date() {
+        let lib = library(std::path::Path::new("/nonexistent")).unwrap();
+        for (id, d) in &lib {
+            if let Some(p) = &d.price {
+                assert!(!p.vendor.is_empty() && p.checked.len() == 10, "{id}");
+            }
+        }
+        for id in [
+            "esp32-s3-devkitc-1",
+            "mq135-module",
+            "dht22-module",
+            "photoresistor-module",
+            "soil-probe-resistive",
+            "level-probe-conductive",
+        ] {
+            assert!(lib.contains_key(id), "{id}");
+        }
     }
 }
