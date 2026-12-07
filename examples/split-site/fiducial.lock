@@ -2,7 +2,12 @@
 # Do not edit by hand. Updated by `fid upgrade`.
 
 version = 1
-applied_migrations = []
+applied_migrations = [
+    "web-next/0.2.0/font-inter-to-geist",
+    "worker-cloudflare/0.2.0/wrangler-compatibility-date",
+    "web-next/0.9.3/next-16",
+    "content/0.15.0/settings-json",
+]
 
 [templates.".claude/agents/fiducial-design.md"]
 source_version = "0.44.1"

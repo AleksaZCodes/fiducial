@@ -1,7 +1,7 @@
 # The address space: hosts, mounts and deployable units
 
 **Date:** 2026-12-07
-**Status:** accepted; built in phases, see "Build plan"
+**Status:** accepted; built (all five phases)
 **Builds on:** `2026-11-13-one-product-many-shapes.md` (`[apps.<name>]`), `2026-11-30-several-apps-of-one-kind.md` (apps beside `apps/web/`), `2026-11-05-the-deploy-is-cloudflares-ci-and-a-custom-domain-is-declarable.md` (`[deploy] route`)
 
 ---
