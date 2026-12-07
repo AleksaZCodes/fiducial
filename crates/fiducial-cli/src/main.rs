@@ -29,6 +29,7 @@ mod monitoring;
 mod ownership;
 mod pipeline;
 mod place;
+mod programs;
 mod prose;
 mod protocol;
 mod schema;
@@ -127,6 +128,18 @@ enum StudioCmd {
         /// Which declaration
         #[arg(default_value = "fiducial")]
         name: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum TestCmd {
+    /// Run every firmware program under firmware/programs/ on the host, against a simulated board
+    ///
+    /// Scans the programs for a chip (`no-chip-in-program`), then runs each
+    /// program's own tests with `cargo test`. Proves logic, not timing on a chip.
+    Firmware {
+        /// Only this program (a directory name under firmware/programs/)
+        program: Option<String>,
     },
 }
 
@@ -932,6 +945,10 @@ EXIT CODES
     )]
     Doctor,
 
+    /// Run something on the host: `fid test firmware`
+    #[command(subcommand)]
+    Test(TestCmd),
+
     /// Shell-aware guard hook — reads PreToolUse JSON from stdin, exits non-zero to block
     ///
     /// This subcommand is called by Claude Code's PreToolUse hook mechanism,
@@ -1133,6 +1150,9 @@ fn main() -> Result<()> {
         }
         Commands::Docs { check, accept } => commands::docs::run(check, accept),
         Commands::Doctor => commands::doctor::run(),
+        Commands::Test(TestCmd::Firmware { program }) => {
+            commands::test::firmware(program.as_deref())
+        }
         Commands::GuardCheck => guard::check_from_stdin(),
         Commands::Skills(cmd) => commands::skills::run(cmd),
         Commands::Workbench(cmd) => commands::workbench::run(cmd),

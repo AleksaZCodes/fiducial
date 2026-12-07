@@ -55,7 +55,7 @@ cap='^crates/fiducial-cli/capabilities'
 declare -A on
 
 # The no_std crates everything else is built on.
-touched '^crates/fiducial-(core|geometry|quantity|model|protocol|identity|ota|eda|mesh|sim|wasm|adapters|tauri)/' '^crates/fiducial/' '^Cargo\.(toml|lock)$' \
+touched '^crates/fiducial-(core|board|geometry|quantity|model|protocol|identity|ota|eda|mesh|sim|wasm|adapters|tauri)/' '^crates/fiducial/' '^Cargo\.(toml|lock)$' \
   && on[spine]=true
 # Any Rust at all: the host build, the test suite, the release check.
 touched '^crates/' '^Cargo\.(toml|lock)$' '^examples/' '^scripts/' '^thesis\.toml$' && on[crates]=true

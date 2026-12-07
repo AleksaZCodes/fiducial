@@ -493,6 +493,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "embedded-hal"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "361a90feb7004eca4019fb28352a9465666b24f840f5c3cddf0ff13920590b89"
+
+[[package]]
+name = "embedded-hal-async"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c4c685bbef7fe13c3c6dd4da26841ed3980ef33e841cddfa15ce8a8fb3f1884"
+dependencies = [
+ "embedded-hal",
+]
+
+[[package]]
 name = "embedded-io"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -503,6 +518,21 @@ name = "embedded-io"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
+
+[[package]]
+name = "embedded-io"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9eb1aa714776b75c7e67e1da744b81a129b3ff919c8712b5e1b32252c1f07cc7"
+
+[[package]]
+name = "embedded-io-async"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2564b9f813c544241430e147d8bc454815ef9ac998878d30cc3055449f7fd4c0"
+dependencies = [
+ "embedded-io 0.7.1",
+]
 
 [[package]]
 name = "equivalent"
@@ -556,11 +586,11 @@ checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 
 [[package]]
 name = "fiducial"
-version = "0.53.0"
+version = "0.54.0"
 
 [[package]]
 name = "fiducial-adapters"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -576,8 +606,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fiducial-board"
+version = "0.54.0"
+dependencies = [
+ "embedded-hal",
+ "embedded-hal-async",
+ "embedded-io-async",
+ "fiducial-core",
+]
+
+[[package]]
 name = "fiducial-cli"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -605,11 +645,11 @@ dependencies = [
 
 [[package]]
 name = "fiducial-core"
-version = "0.53.0"
+version = "0.54.0"
 
 [[package]]
 name = "fiducial-declare"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
  "ed25519-dalek",
  "hex",
@@ -624,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-eda"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
  "fiducial-geometry",
  "serde",
@@ -633,14 +673,14 @@ dependencies = [
 
 [[package]]
 name = "fiducial-geometry"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "fiducial-identity"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
  "ed25519-dalek",
  "fiducial-core",
@@ -649,7 +689,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-mesh"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
  "fiducial-geometry",
  "libm",
@@ -657,11 +697,11 @@ dependencies = [
 
 [[package]]
 name = "fiducial-model"
-version = "0.53.0"
+version = "0.54.0"
 
 [[package]]
 name = "fiducial-ota"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
  "ed25519-dalek",
  "fiducial-protocol",
@@ -672,26 +712,30 @@ dependencies = [
 
 [[package]]
 name = "fiducial-protocol"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "fiducial-quantity"
-version = "0.53.0"
+version = "0.54.0"
 
 [[package]]
 name = "fiducial-rt"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "fiducial-sim"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
+ "embedded-hal",
+ "embedded-hal-async",
+ "embedded-io-async",
+ "fiducial-board",
  "rayon",
  "serde",
  "serde_json",
@@ -699,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-tauri"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
  "fiducial-protocol",
  "serde",
@@ -709,7 +753,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-wasm"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
  "fiducial-core",
  "ts-rs",

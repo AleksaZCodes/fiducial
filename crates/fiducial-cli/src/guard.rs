@@ -49,6 +49,9 @@ pub enum Trigger {
     /// Fires on `git push` whose destination refspec names one of these
     /// branches.
     GitPushTo(&'static [&'static str]),
+    /// Fires on a write into a product's `firmware/programs/` that
+    /// `crate::programs` refuses. The check is a source scan, not a command.
+    ProgramSource,
 }
 
 /// A guard rule.
@@ -82,6 +85,12 @@ pub static BUILTIN_RULES: &[Rule] = &[
         trigger: Trigger::GitPushTo(PROTECTED_BRANCHES),
         remediation: "Open a PR instead of pushing directly to main.",
     },
+    Rule {
+        name: "no-chip-in-program",
+        description: "Refuses a chip crate, cfg(target_…), a chip-named feature or a GPIO number in a firmware program.",
+        trigger: Trigger::ProgramSource,
+        remediation: "Take a `fiducial_board::Board` and ask it for the net or bus by name; chip details belong to the target row and the derived runner.",
+    },
 ];
 
 /// Look up a built-in rule by the name a product declares in `fiducial.toml`.
@@ -109,7 +118,12 @@ pub fn check_from_stdin() -> Result<()> {
 
     let input: HookInput = serde_json::from_str(&raw).context("parsing hook JSON from stdin")?;
 
-    // We only guard Bash invocations.
+    // A write into a firmware program is a source scan, not a command.
+    if matches!(input.tool_name.as_str(), "Write" | "Edit" | "MultiEdit") {
+        return check_program_write(&input);
+    }
+
+    // The rest of the rules guard Bash invocations.
     if input.tool_name != "Bash" {
         return Ok(());
     }
@@ -129,6 +143,59 @@ pub fn check_from_stdin() -> Result<()> {
             std::process::exit(1);
         }
     }
+}
+
+/// `no-chip-in-program` on a `Write`, `Edit` or `MultiEdit` into
+/// `firmware/programs/`: the text being written is scanned, and a refusal blocks
+/// it with the reason.
+fn check_program_write(input: &HookInput) -> Result<()> {
+    let root = std::env::current_dir().unwrap_or_default();
+    let found = program_write_findings(&input.tool_input, &root);
+    if found.is_empty() {
+        return Ok(());
+    }
+    let path = input
+        .tool_input
+        .get("file_path")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let rule = rule_by_name("no-chip-in-program").map_or("", |r| r.remediation);
+    println!(
+        "Blocked by guard rule `no-chip-in-program` writing {path}:\n  {}\n{rule}",
+        found.join("\n  ")
+    );
+    std::process::exit(1);
+}
+
+/// What `no-chip-in-program` refuses in the text a tool call would write.
+fn program_write_findings(tool_input: &serde_json::Value, root: &std::path::Path) -> Vec<String> {
+    let Some(path) = tool_input.get("file_path").and_then(|v| v.as_str()) else {
+        return vec![];
+    };
+    if !crate::programs::is_program_path(path) {
+        return vec![];
+    }
+    let mut texts: Vec<&str> = Vec::new();
+    for key in ["content", "new_string"] {
+        if let Some(t) = tool_input.get(key).and_then(|v| v.as_str()) {
+            texts.push(t);
+        }
+    }
+    if let Some(edits) = tool_input.get("edits").and_then(|v| v.as_array()) {
+        texts.extend(edits.iter().filter_map(|e| e.get("new_string")?.as_str()));
+    }
+    let Ok(lib) = crate::targets::library(root) else {
+        return vec![];
+    };
+    let name = std::path::Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    texts
+        .iter()
+        .flat_map(|t| crate::programs::scan_text(name, t, &lib))
+        .map(|v| v.to_string())
+        .collect()
 }
 
 /// One command in a pipeline: `argv[0]` and the arguments that follow it.
@@ -205,6 +272,8 @@ pub fn check_tokens(tokens: &[ShellToken], rules: &[Rule]) -> Result<()> {
                     .into_iter()
                     .find(|d| branches.contains(d))
                     .map(|d| format!("git push … {d}")),
+                // A source scan, run by `check_program_write`.
+                Trigger::ProgramSource => None,
             };
             if let Some(what) = hit {
                 anyhow::bail!(
@@ -471,6 +540,8 @@ mod tests {
                         .expect("GitPushTo trigger with no branches");
                     format!("git push origin {first}")
                 }
+                // Not a command: proven against a real write below.
+                Trigger::ProgramSource => continue,
             };
             let tokens = tokenize_shell(&probe);
             assert!(
@@ -657,5 +728,41 @@ mod tests {
             .collect();
         assert_eq!(cmd_tokens.len(), 1);
         assert_eq!(cmd_tokens[0].text, "echo");
+    }
+
+    // ── no-chip-in-program ───────────────────────────────────────────────────
+
+    fn findings(v: serde_json::Value) -> Vec<String> {
+        program_write_findings(&v, std::path::Path::new("/nonexistent"))
+    }
+
+    #[test]
+    fn a_write_of_a_chip_into_a_program_is_refused_whichever_tool_makes_it() {
+        let lib = crate::targets::library(std::path::Path::new("/nonexistent")).unwrap();
+        let chip = crate::targets::chip_crates(&lib)
+            .into_iter()
+            .next()
+            .unwrap()
+            .replace('-', "_");
+        let code = format!("use {chip}::init;");
+        let p = "firmware/programs/room/src/lib.rs";
+        for input in [
+            serde_json::json!({ "file_path": p, "content": code }),
+            serde_json::json!({ "file_path": p, "new_string": code }),
+            serde_json::json!({ "file_path": p, "edits": [{ "new_string": code }] }),
+        ] {
+            assert!(!findings(input).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_same_write_elsewhere_or_clean_is_allowed() {
+        let code = "let p = GPIO4;";
+        assert!(findings(
+            serde_json::json!({ "file_path": "firmware/esp32c6/src/main.rs", "content": code })
+        )
+        .is_empty());
+        assert!(findings(serde_json::json!({ "file_path": "firmware/programs/room/src/lib.rs", "content": "let v = board.output(\"valve\");" })).is_empty());
+        assert!(findings(serde_json::json!({ "file_path": "firmware/programs/room/src/lib.rs", "content": code })).len() == 1);
     }
 }

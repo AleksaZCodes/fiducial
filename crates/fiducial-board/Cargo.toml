@@ -1,0 +1,27 @@
+[package]
+name        = "fiducial-board"
+description = "no_std Board trait: what a topology node has, by name, so a firmware program never names a chip."
+version.workspace     = true
+edition.workspace     = true
+license.workspace     = true
+repository.workspace  = true
+homepage.workspace    = true
+authors.workspace     = true
+rust-version.workspace = true
+keywords    = ["no-std", "embedded", "hal", "firmware", "fiducial"]
+categories  = ["no-std", "embedded", "hardware-support"]
+
+[lib]
+name = "fiducial_board"
+
+# `no_std` always. The feature exists because the spine job checks every
+# `no_std` crate on the host with `--features std`; it turns nothing on here.
+[features]
+default = []
+std     = ["fiducial-core/std"]
+
+[dependencies]
+fiducial-core        = { workspace = true }
+embedded-hal         = { workspace = true }
+embedded-hal-async   = { workspace = true }
+embedded-io-async    = { workspace = true }

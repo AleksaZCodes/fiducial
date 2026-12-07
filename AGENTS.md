@@ -70,9 +70,10 @@ the product's `AGENTS.md` from this file at scaffold time — see
 <!-- fid:begin layout -->
 ```
 fiducial/
-├── crates/               17 members
+├── crates/               18 members
 │   ├── fiducial                 Declare each fact once. Derive every artifact from it.
 │   ├── fiducial-adapters        Cross-platform adapter contracts for Fiducial — database, s…
+│   ├── fiducial-board           no_std Board trait: what a topology node has, by name, so a…
 │   ├── fiducial-cli             fid — the Fiducial platform CLI
 │   ├── fiducial-core            no_std spine: IDs, time primitives, validation, state machi…
 │   ├── fiducial-declare         The one-way gate between a private document workbench and p…
@@ -340,6 +341,7 @@ rule that matters most.
 | `fid advise` | Advisory review of the rules code cannot check — asks, never gates |
 | `fid docs` | Documentation freshness, including prose nothing can generate |
 | `fid doctor` | Check for drift: outdated deps, stale templates, un-applied migrations |
+| `fid test` | Run something on the host: `fid test firmware` |
 | `fid skills` | The AI skills this product's capabilities need the agent to load |
 | `fid workbench` | The private document workbench's guard rails: setup, status, sweep |
 | `fid declare` | Declare, sign and verify public assets: the one-way gate to production |
@@ -436,6 +438,7 @@ The capabilities this platform ships:
 | `eda` | declares `board/board.interface.json`; 2 pipeline(s); 1 template file(s) | `fid add capability eda` |
 | `firmware-esp32c6` | 9 template file(s); guard rules | `fid add capability firmware-esp32c6` |
 | `firmware-esp32c6-idf` | 8 template file(s); guard rules | `fid add capability firmware-esp32c6-idf` |
+| `firmware-programs` | 2 template file(s); guard rules | `fid add capability firmware-programs` |
 | `firmware-rp2040` | 11 template file(s); guard rules | `fid add capability firmware-rp2040` |
 | `firmware-stm32` | 10 template file(s); guard rules | `fid add capability firmware-stm32` |
 | `hardware` | declares `hardware/outline.svg`, `hardware/product.toml`; 1 pipeline(s); 12 template file(s) | `fid add capability hardware` |

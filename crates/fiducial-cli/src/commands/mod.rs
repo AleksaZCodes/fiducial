@@ -18,6 +18,7 @@ pub mod release;
 pub mod repo;
 pub mod skills;
 pub mod studio;
+pub mod test;
 pub mod thesis;
 pub mod upgrade;
 pub mod workbench;
