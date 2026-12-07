@@ -4305,12 +4305,12 @@ hash = "b120ba64c3a80b867357f503ad8e4635a29734a34cf6dae91ebb8c11b357ffb4"
 [artifacts."apps/spaces/src/generated/address.generated.ts"]
 pipeline = "address"
 source_version = "0.44.1"
-hash = "f4d271b0639d8066e00b665ace691978e315085297e1027e732299da61bbdc7e"
+hash = "a5fb60ee4a8081981a25e907b5e0417b2cdcbc975f8783b38719a7f0e2f8b1bc"
 
 [artifacts."apps/spaces/wrangler.jsonc"]
 pipeline = "deploy"
 source_version = "0.44.1"
-hash = "0db8eea4061d5ef9bb0d7e0bd393c5dc9d5a7b30c77a48f345f4c10e34f008df"
+hash = "87af8db396a43ffce2844269cc00775cdd9d3c36c7ae65dd40cb8e89a4cc67eb"
 
 [artifacts."apps/thanks/public/_headers"]
 pipeline = "security-astro"

@@ -75,6 +75,38 @@ fn files(dir: &Path, rel: &str, out: &mut Vec<String>) {
     }
 }
 
+pub fn calls_validator(root: &Path, unit: &str) -> bool {
+    fn scan(dir: &Path) -> bool {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        for e in entries.filter_map(|e| e.ok()) {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if path.is_dir() {
+                if matches!(
+                    name.as_str(),
+                    "node_modules" | "dist" | ".astro" | ".next" | ".svelte-kit" | ".wrangler"
+                ) {
+                    continue;
+                }
+                if scan(&path) {
+                    return true;
+                }
+            } else if !name.ends_with(".generated.ts")
+                && [".ts", ".tsx", ".js", ".mjs", ".astro", ".svelte"]
+                    .iter()
+                    .any(|x| name.ends_with(x))
+                && std::fs::read_to_string(&path).is_ok_and(|t| t.contains("provisionable("))
+            {
+                return true;
+            }
+        }
+        false
+    }
+    scan(&root.join("apps").join(unit))
+}
+
 pub fn enumerate(root: &Path, unit: &str, framework: &str) -> Option<Vec<Route>> {
     let app = root.join("apps").join(unit);
     let mut found = Vec::new();

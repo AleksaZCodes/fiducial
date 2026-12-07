@@ -4,7 +4,10 @@
 // Bindings are DERIVED from [adapters]: selecting a vendor there is what
 // puts its binding here, under the fixed name the adapter reads.
 // Editing this file by hand fails `fid derive --check`.
+// note: a proxied fallback origin record in zone aleksa.works, set as the zone's fallback origin, must exist; wrangler cannot create it
 // note: a proxied wildcard DNS record for *.aleksa.works must exist; wrangler cannot create one. Cloudflare's * matches subdomains of any depth, so refuse hosts the app's address module does not own
+// note: customer hostnames are Cloudflare for SaaS custom hostnames in zone aleksa.works: the app calls POST /zones/{zone_id}/custom_hostnames after `provisionable` accepts the name, and the */* route sends every unclaimed hostname here
+// note: required secret CLOUDFLARE_API_TOKEN: an API token you create, scoped to zone aleksa.works only, with Zone > SSL and Certificates > Edit (and Zone > Workers Routes > Edit only if this token also deploys routes); set it with `wrangler secret put CLOUDFLARE_API_TOKEN`. Fiducial never creates or stores it
 {
   "name": "split-site-spaces",
   "compatibility_date": "2025-01-01",
@@ -12,10 +15,16 @@
   // Derived from [hosts] and [[mounts]]. A custom domain makes Cloudflare create the
   // DNS record and certificate; a route needs a proxied record that already exists.
   "routes": [
-    { "pattern": "*.aleksa.works/*", "zone_name": "aleksa.works" }
+    { "pattern": "*.aleksa.works/*", "zone_name": "aleksa.works" },
+    { "pattern": "*/*", "zone_name": "aleksa.works" }
   ],
   // Stated, not defaulted: declaring a route turns this off.
   "workers_dev": false,
   // The static build output, served as files; no Worker reads it.
   "assets": { "directory": "dist" }
+
+  // Secrets this product's adapters read. Set each with:
+  //   wrangler secret put CLOUDFLARE_API_TOKEN
+  // Never written here — a generated file in the repository is
+  // the one place a secret's value must not be.
 }

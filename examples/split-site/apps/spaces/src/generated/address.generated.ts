@@ -113,3 +113,26 @@ export function originAllowed(origin: string, credentialed: boolean): boolean {
   const list = credentialed ? policy.cors.credentialed : [...policy.cors.credentialed, ...policy.cors.plain];
   return list.some((p) => originMatches(p, origin));
 }
+
+const declaredDomains: readonly string[] = ["aleksa.works", "from.aleksa.works"];
+
+export function provisionable(hostname: string): boolean {
+  const h = hostname.trim().toLowerCase();
+  if (h.length === 0 || h.length > 253) return false;
+  const labels = h.split(".");
+  if (labels.length < 2) return false;
+  if (!labels.every((l) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(l))) return false;
+  if (/^[0-9]+$/.test(labels[labels.length - 1])) return false;
+  return !declaredDomains.some((d) => h === d || h.endsWith("." + d) || d.endsWith("." + h));
+}
+
+export function runtimeOriginAllowed(origin: string, registered: (hostname: string) => boolean): boolean {
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.origin !== origin) return false;
+  return provisionable(url.hostname) && registered(url.hostname);
+}

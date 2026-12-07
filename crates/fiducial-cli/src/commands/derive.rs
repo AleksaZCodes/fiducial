@@ -283,6 +283,15 @@ fn address_route_issues(root: &Path) -> Vec<String> {
     }
     let (space, _) = crate::address::Space::load(root, &config);
     let mut issues = Vec::new();
+    if let Some(p) = space.provisioner() {
+        if !crate::address::routes::calls_validator(root, &p.id) {
+            issues.push(format!(
+                "  `{0}` provisions hosts but nothing in apps/{0}/ calls `provisionable(` from its \
+                 address module, so a customer could name a declared domain",
+                p.id
+            ));
+        }
+    }
     for (id, unit) in &space.units {
         match crate::address::routes::enumerate(root, id, &unit.framework) {
             Some(routes) => issues.extend(
@@ -2139,6 +2148,11 @@ fn run_fid_deploy_units(pipeline: &Pipeline, root: &Path, config: &Config) -> Re
         p.custom_domains = edge.custom_domains.clone();
         p.routes = edge.routes.clone();
         p.notes = edge.notes.clone();
+        for secret in &edge.secrets {
+            if !p.secrets.contains(secret) {
+                p.secrets.push(secret.clone());
+            }
+        }
         if p.workers_dev.is_none() {
             p.workers_dev = Some(false);
         }

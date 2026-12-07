@@ -8,6 +8,7 @@ pub struct Edge {
     pub custom_domains: Vec<String>,
     pub routes: Vec<(String, String)>,
     pub notes: Vec<String>,
+    pub secrets: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -15,6 +16,27 @@ pub struct Plan {
     pub units: BTreeMap<String, Edge>,
     pub dispatcher: Option<Edge>,
     pub table: Vec<usize>,
+}
+
+pub const SAAS_TOKEN: &str = "CLOUDFLARE_API_TOKEN";
+
+pub fn saas_notes(zone: &str) -> Vec<String> {
+    vec![
+        format!(
+            "customer hostnames are Cloudflare for SaaS custom hostnames in zone {zone}: the app calls \
+POST /zones/{{zone_id}}/custom_hostnames after `provisionable` accepts the name, and the \
+*/* route sends every unclaimed hostname here"
+        ),
+        format!(
+            "a proxied fallback origin record in zone {zone}, set as the zone's fallback origin, must \
+exist; wrangler cannot create it"
+        ),
+        format!(
+            "required secret {SAAS_TOKEN}: an API token you create, scoped to zone {zone} only, with \
+Zone > SSL and Certificates > Edit (and Zone > Workers Routes > Edit only if this token also \
+deploys routes); set it with `wrangler secret put {SAAS_TOKEN}`. Fiducial never creates or stores it"
+        ),
+    ]
 }
 
 pub fn binding(unit: &str) -> String {
@@ -148,6 +170,31 @@ pub fn plan(space: &Space, zones: &[String]) -> Result<Plan, Vec<String>> {
                  list the domain registered in your account, e.g. zones = [\"{}\"].",
                 host.name, host.base
             ));
+        }
+    }
+
+    if let Some(prov) = space.provisioner() {
+        let own = space
+            .hosts_of(&prov.id)
+            .iter()
+            .find_map(|h| zone_of(zones, &h.name));
+        let zone = own.or(if zones.len() == 1 {
+            zones.first().map(String::as_str)
+        } else {
+            None
+        });
+        match zone {
+            Some(z) => {
+                let edge = plan.units.get_mut(&prov.id).expect("declared unit");
+                edge.routes.push(("*/*".to_string(), z.to_string()));
+                edge.notes.extend(saas_notes(z));
+                edge.secrets.push(SAAS_TOKEN.to_string());
+            }
+            None => problems.push(format!(
+                "[deploy] zones does not say which zone serves the customer hostnames of `{}`. \
+                 List the zone that holds its fallback origin, e.g. zones = [\"example.com\"].",
+                prov.id
+            )),
         }
     }
 

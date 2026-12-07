@@ -153,7 +153,22 @@ pub fn unit_module(space: &Space, unit: &str) -> String {
          \nexport function isReserved(host: string, path: string): boolean {\n  const owner = ownerOf(host, path);\n  return owner !== null && owner !== unit;\n}\n",
     );
     s.push_str(&policy_ts(&policy));
+    if provisioned || policy.runtime_origins {
+        s.push_str(&provisioning_ts(space));
+    }
     s
+}
+
+fn provisioning_ts(space: &Space) -> String {
+    let mut declared: Vec<String> = space.hosts.values().map(|h| h.base.clone()).collect();
+    declared.sort();
+    declared.dedup();
+    format!(
+        "\nconst declaredDomains: readonly string[] = {};\n\
+         \nexport function provisionable(hostname: string): boolean {{\n  const h = hostname.trim().toLowerCase();\n  if (h.length === 0 || h.length > 253) return false;\n  const labels = h.split(\".\");\n  if (labels.length < 2) return false;\n  if (!labels.every((l) => /^[a-z0-9]([a-z0-9-]{{0,61}}[a-z0-9])?$/.test(l))) return false;\n  if (/^[0-9]+$/.test(labels[labels.length - 1])) return false;\n  return !declaredDomains.some((d) => h === d || h.endsWith(\".\" + d) || d.endsWith(\".\" + h));\n}}\n\
+         \nexport function runtimeOriginAllowed(origin: string, registered: (hostname: string) => boolean): boolean {{\n  let url: URL;\n  try {{\n    url = new URL(origin);\n  }} catch {{\n    return false;\n  }}\n  if (url.protocol !== \"https:\" || url.origin !== origin) return false;\n  return provisionable(url.hostname) && registered(url.hostname);\n}}\n",
+        list(&declared)
+    )
 }
 
 fn policy_ts(p: &Policy) -> String {
