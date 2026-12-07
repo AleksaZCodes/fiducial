@@ -23,7 +23,10 @@ export default buildConfig({
 
   editor: lexicalEditor(),
 
-  secret: process.env.PAYLOAD_SECRET ?? (() => { throw new Error("PAYLOAD_SECRET is required"); })(),
+  // Never a default value. Payload refuses to start with an empty secret, so a
+  // missing one fails closed when the app starts; `next build` and codegen,
+  // which load this file without runtime secrets, still work.
+  secret: process.env.PAYLOAD_SECRET ?? "",
 
   typescript: {
     outputFile: "./src/payload/payload-types.ts",

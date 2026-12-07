@@ -1,6 +1,6 @@
 import type { CollectionConfig } from "payload";
 import type { PayloadRole } from "../../generated/payload";
-import { isAuthenticated, isOwner, isOwnerOrStaff } from "../access";
+import { isOwner, isOwnerField, isOwnerOrStaff } from "../access";
 
 const ROLES: PayloadRole[] = ["owner", "staff", "agency-admin"];
 
@@ -25,7 +25,7 @@ export const Users: CollectionConfig = {
       defaultValue: "staff",
       options: ROLES.map((r) => ({ label: r, value: r })),
       access: {
-        update: isOwner,
+        update: isOwnerField,
       },
     },
     {

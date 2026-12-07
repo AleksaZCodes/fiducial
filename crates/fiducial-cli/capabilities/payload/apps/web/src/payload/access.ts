@@ -1,5 +1,5 @@
 import { type Grant, type Principal, type Resource, can } from "@fiducial/identity";
-import type { Access, AccessArgs } from "payload";
+import type { Access, AccessArgs, FieldAccess } from "payload";
 import type { PayloadRole } from "../generated/payload";
 
 export type RequestUser = {
@@ -30,12 +30,17 @@ export const isOwnerOrStaff: Access = ({ req }: AccessArgs) => {
   return can(principalFrom(user), "write", resource, grantsFor(user));
 };
 
-export const isOwner: Access = ({ req }: AccessArgs) => {
-  const user = req.user as RequestUser | null;
+function owns(requestUser: unknown): boolean {
+  const user = requestUser as RequestUser | null;
   if (!user) return false;
   const resource: Resource = { kind: "platform" };
   return can(principalFrom(user), "admin", resource, grantsFor(user));
-};
+}
+
+export const isOwner: Access = ({ req }: AccessArgs) => owns(req.user);
+
+/** `isOwner` for a field: Payload types field access separately. */
+export const isOwnerField: FieldAccess = ({ req }) => owns(req.user);
 
 export const isAgencyAdmin: Access = ({ req }: AccessArgs) => {
   const user = req.user as RequestUser | null;
