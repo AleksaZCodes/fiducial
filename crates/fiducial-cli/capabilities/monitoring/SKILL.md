@@ -13,9 +13,9 @@ pins and settings consistent.
 
 | Kind | Is | Keys |
 |---|---|---|
-| `[[point]]` | one measured or switched quantity | `id`, `node`, `kind` (`sensor` · `actuator` · `contact`), `quantity`, `unit`, `range`, `tolerance`, a binding (`bus` + `address`, `adc`, `pin` or `net`), `calibration`, `interlock`, `display`, `limits` (parameters drawn as limit lines) |
-| `[[rule]]` | control logic on one firmware role | `id`, `scope` (a `firmware` value), `reads` (points), `drives` (actuators), `parameters` (topology parameters), `doc` |
-| `[[schedule]]` | a weekly timetable edited at runtime | `id`, `scope`, `granularity` (`"5 min"`), `default_when_missing` (`occupied` · `empty`) |
+| `[[point]]` | one measured, switched or computed quantity | `id`, `node`, `kind` (`sensor` · `actuator` · `contact` · `derived`), `quantity`, `unit`, `range`, `tolerance`, a binding (`bus` + `address`, `adc`, `pin` or `net`), `calibration`, `interlock`, `display`, `limits` (parameters drawn as limit lines); a derived point has `from` and `parameters` instead of a binding |
+| `[[rule]]` | control logic on one firmware role | `id`, `scope` (a `firmware` value), `reads` (points), `drives` (actuators), `parameters` (topology parameters), `doc`, `reasons` (the codes it can give for a decision) |
+| `[[schedule]]` | a weekly timetable edited at runtime | `id`, `scope`, `granularity` (`"5 min"`), `default_when_missing` (`occupied` · `empty`), `timezone` (an IANA zone name) |
 
 ## What `fid derive` writes
 
@@ -23,9 +23,36 @@ pins and settings consistent.
 |---|---|
 | `firmware/<role>/…/points.{rs,h,json}` | the role's points: ids, units, ranges, bindings, interlocks |
 | `firmware/<role>/…/schedules.{rs,h,json}` | the role's schedules |
+| `firmware/<role>/…/reasons.{rs,h,json}` | when a rule declares `reasons`: one entry per rule and code, with its catalog key |
+| `firmware/<role>/…/timezones.{rs,h,json}` | when a schedule declares a `timezone`: the UTC offset in force from 2024 to 2060, at every change |
+| `…/reasons.ts` | the `Reason` union and `reasonKey` for the web |
 | `…/points.ts` | points, parameters, nodes and rules for the web |
-| `…/cards.ts` | one card per sensor, with the limit lines it declares |
+| `…/cards.ts` | one card per sensor and derived point, with the limit lines it declares |
 | `migrations/*.sql` | readings, hourly roll-ups, parameter values, schedule slots (SQLite) |
+
+## Derived points, reasons and time zones
+
+A **derived point** is computed on the node from other points. It declares what
+it is and what it depends on; the formula stays in code.
+
+```toml
+[[point]]
+id = "co2"
+node = "room"
+kind = "derived"
+unit = "ppm"
+range = [400, 5000]
+from = ["mq135_rs"]
+parameters = ["air_r0"]
+```
+
+A rule's `reasons = ["air_stale", "air_fresh"]` become the firmware enum
+`Reason` and the web union `"<rule>.<code>"`. Every reason needs the text
+`reason.<rule>.<code>` in every locale's catalog, or derive names the file and
+key. A schedule's `timezone = "Europe/Belgrade"` gives firmware a table of UTC
+offsets, so a node computes local time offline and the server never knows about
+daylight saving. List `reasons`, `timezones` and `reasons.ts` in the pipeline's
+`outputs`; derive names any that are missing.
 
 ## What derive refuses
 
@@ -36,6 +63,11 @@ pins and settings consistent.
 - a reading no rule uses and not `display = true` (an orphan), or one a rule
   uses and also `display = true`;
 - a parameter no rule reads; a limit line no rule behind that point uses;
+- a derived point with a binding, without `from`, from an actuator or another
+  node's point, in a cycle, or reading a parameter of another firmware;
+- a reason that is not `snake_case` or is declared twice, and a reason with no
+  text in a locale;
+- a `timezone` that is not an IANA zone name;
 - two nodes sharing firmware with different points.
 
 ## What it does not do

@@ -49,6 +49,16 @@ fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, String>) {
             let bytes = match String::from_utf8(bytes) {
                 Ok(text) => text
                     .replace(env!("CARGO_PKG_VERSION"), "<version>")
+                    .lines()
+                    .map(|l| {
+                        if rel == "fiducial.lock" && l.starts_with("hash = ") {
+                            "hash = \"<hash>\""
+                        } else {
+                            l
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
                     .into_bytes(),
                 Err(raw) => raw.into_bytes(),
             };

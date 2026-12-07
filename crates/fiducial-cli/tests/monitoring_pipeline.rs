@@ -125,3 +125,139 @@ fn a_rule_using_a_missing_parameter_and_an_orphan_reading_fail() {
         text(&out)
     );
 }
+
+fn outputs(root: &Path, more: &[&str]) {
+    let lines: String = more.iter().map(|o| format!("\n  \"{o}\",")).collect();
+    edit(
+        root,
+        "pipelines/monitoring.toml",
+        "  \"migrations/0001_monitoring.sql\",",
+        &format!("  \"migrations/0001_monitoring.sql\",{lines}"),
+    );
+}
+
+#[test]
+fn a_reason_needs_its_output_and_a_text_in_every_locale() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = product(tmp.path());
+    edit(
+        &root,
+        "monitoring.toml",
+        "parameters = [\"threshold\"]",
+        "parameters = [\"threshold\"]\nreasons = [\"air_stale\", \"air_fresh\"]",
+    );
+
+    let no_output = fid(&root, &["derive"]);
+    let e = text(&no_output);
+    assert!(!no_output.status.success(), "{e}");
+    assert!(
+        e.contains("reasons.ts") && e.contains("reasons.<rs|h|json>"),
+        "{e}"
+    );
+
+    outputs(
+        &root,
+        &[
+            "firmware/controller/generated/reasons.rs",
+            "apps/web/src/generated/reasons.ts",
+        ],
+    );
+    let no_catalog = text(&fid(&root, &["derive"]));
+    assert!(
+        no_catalog.contains("holds no `<locale>.json`"),
+        "{no_catalog}"
+    );
+
+    std::fs::create_dir_all(root.join("messages")).unwrap();
+    std::fs::write(
+        root.join("messages/en.json"),
+        r#"{ "reason": { "ventilation": { "air_stale": "Air is stale" } } }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("messages/sr.json"),
+        r#"{ "reason": { "ventilation": { "air_stale": "Ваздух је устајао", "air_fresh": "Ваздух је свеж" } } }"#,
+    )
+    .unwrap();
+    let missing = text(&fid(&root, &["derive"]));
+    assert!(
+        missing.contains("messages/en.json: `reason.ventilation.air_fresh`")
+            && !missing.contains("sr.json"),
+        "{missing}"
+    );
+
+    std::fs::write(
+        root.join("messages/en.json"),
+        r#"{ "reason": { "ventilation": { "air_stale": "Air is stale", "air_fresh": "Air is fresh" } } }"#,
+    )
+    .unwrap();
+    ok(&root, &["derive"]);
+    ok(&root, &["derive", "--check"]);
+    let rs =
+        std::fs::read_to_string(root.join("firmware/controller/generated/reasons.rs")).unwrap();
+    assert!(rs.contains("VentilationAirStale = 1,"), "{rs}");
+    let ts = std::fs::read_to_string(root.join("apps/web/src/generated/reasons.ts")).unwrap();
+    assert!(ts.contains("| \"ventilation.air_fresh\""), "{ts}");
+
+    edit(
+        &root,
+        "monitoring.toml",
+        "\"air_fresh\"]",
+        "\"air_fresh\", \"fan_fault\"]",
+    );
+    assert!(!fid(&root, &["derive", "--check"]).status.success());
+}
+
+#[test]
+fn a_derived_point_and_a_zone_reach_firmware_and_web() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = product(tmp.path());
+    append(
+        &root,
+        "monitoring.toml",
+        "\n[[point]]\nid = \"co2_trend\"\nnode = \"controller\"\nkind = \"derived\"\nunit = \"ppm\"\nrange = [0, 5000]\nfrom = [\"co2\"]\ndisplay = true\n\n[[schedule]]\nid = \"plan\"\nscope = \"controller\"\ngranularity = \"5 min\"\ndefault_when_missing = \"occupied\"\ntimezone = \"Europe/Belgrade\"\n",
+    );
+    let before = text(&fid(&root, &["derive"]));
+    assert!(before.contains("timezones"), "{before}");
+    outputs(
+        &root,
+        &[
+            "firmware/controller/generated/timezones.rs",
+            "firmware/controller/generated/schedules.rs",
+        ],
+    );
+    ok(&root, &["derive"]);
+    ok(&root, &["derive", "--check"]);
+    let points =
+        std::fs::read_to_string(root.join("firmware/controller/generated/points.rs")).unwrap();
+    assert!(
+        points.contains("Point::Co2Trend => \"derived\""),
+        "{points}"
+    );
+    let cards = std::fs::read_to_string(root.join("apps/web/src/generated/cards.ts")).unwrap();
+    assert!(cards.contains("point: \"co2_trend\""), "{cards}");
+    let zones =
+        std::fs::read_to_string(root.join("firmware/controller/generated/timezones.rs")).unwrap();
+    assert!(
+        zones.contains("1711846800") && zones.contains("7200"),
+        "{zones}"
+    );
+    let sched =
+        std::fs::read_to_string(root.join("firmware/controller/generated/schedules.rs")).unwrap();
+    assert!(
+        sched.contains("Some(\"Europe/Belgrade\")") || sched.contains("\"Europe/Belgrade\""),
+        "{sched}"
+    );
+
+    edit(
+        &root,
+        "monitoring.toml",
+        "Europe/Belgrade",
+        "America/New_York",
+    );
+    assert!(!fid(&root, &["derive", "--check"]).status.success());
+    ok(&root, &["derive"]);
+    let zones =
+        std::fs::read_to_string(root.join("firmware/controller/generated/timezones.rs")).unwrap();
+    assert!(zones.contains("-18000") && zones.contains("i32"), "{zones}");
+}
