@@ -58,7 +58,10 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      id-token: write  # for npm provenance
+      # npm trusted publishing (OIDC): the npm CLI trades this job's GitHub
+      # identity token for a short-lived, per-package publish token, and
+      # attaches provenance with it. There is no long-lived NPM_TOKEN.
+      id-token: write
 
     steps:
       - uses: actions/checkout@v4
@@ -78,6 +81,17 @@ jobs:
           node-version: 24
           cache: pnpm
           registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm >= 11.5.1, and Node 24 can bundle an older
+      # 11.x. `pnpm publish` packs and then shells out to `npm publish`, so the
+      # npm on PATH is what performs the OIDC exchange.
+      #
+      # Each `@fiducial/*` package must name this repository and **this
+      # workflow file (release.yml)** as a trusted publisher on npmjs.com.
+      # A package without one fails with E404 on PUT, which is also what an
+      # expired token looked like: check the package's settings page first.
+      - name: Upgrade npm for trusted publishing
+        run: npm install -g npm@11 && npm --version
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -126,8 +140,9 @@ jobs:
           pr-title: "chore: version packages"
           commit-message: "chore: version packages"
           create-github-releases: false
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        # No NODE_AUTH_TOKEN: npm authenticates through OIDC (see the npm
+        # upgrade step above). Adding a token back would only mask a missing
+        # trusted-publisher entry until that token expires.
 
       # ── Publish Rust crates ────────────────────────────────────────────────
       # No `if:` gate. It used to read

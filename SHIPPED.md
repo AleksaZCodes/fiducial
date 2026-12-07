@@ -41,7 +41,7 @@ numbering is unchanged._
 | `.github/workflows/ci.yml` (Rust + JS, runs on PR + push to main) | ✅ |
 | `.github/workflows/release.yml` (changesets/action → npm + crates.io) | ✅ |
 | `CLAUDE.md` + `AGENTS.md` — portable project context for agents | ✅ |
-| Secrets needed: `NPM_TOKEN`, `CARGO_REGISTRY_TOKEN` in repo settings | ⚠️ set manually |
+| Secrets needed: `CARGO_REGISTRY_TOKEN` in repo settings; npm publishes via trusted publishing (OIDC, no token) | ⚠️ set manually |
 
 **Phase 2 — complete ✅ (2026-09-06)**
 
