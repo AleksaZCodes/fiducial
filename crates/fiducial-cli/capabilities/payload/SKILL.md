@@ -101,7 +101,7 @@ export const pageBlocks: Block[] = [Hero, Faq];
 | `faq` | `src/payload/blocks/Faq.ts` | `heading`, `items[]` (`question`, `answer` richText) |
 
 A capability that adds blocks supersedes `blocks/index.ts` and
-`components/blocks/BlockRenderer.tsx`, never the `Pages` collection (D11).
+`components/blocks/BlockRenderer.tsx`, never the `Pages` collection (D27).
 
 ## Block renderers
 

@@ -29,7 +29,10 @@ legal, routes), and the rows are data, not declarations.
 
 ## Decisions
 
-The numbers are the ones the code and the capability skills cite.
+The numbers are the ones the code and the capability skills cite. They keep
+the November numbering; the gaps are decisions about the domain capabilities,
+which are recorded with them. D27 is new: it replaces a `Pages` collection
+that named every block in the November branch.
 
 **D1 · Payload 3 is the CMS where content is a database.** It runs on Workers
 with D1 (`@payloadcms/db-d1-sqlite`, reading the `DB` binding the deploy
@@ -65,11 +68,6 @@ OpenNext's incremental cache in R2, revalidated per page from Payload
 `afterChange` hooks, never by a blanket TTL. Images live in R2 and are resized
 by Cloudflare Images with explicit `sizes`. Target: Lighthouse mobile ≥ 90,
 measured against a Workers preview.
-
-**D11 · Page blocks come from one list.** `Pages` takes its blocks from
-`src/payload/blocks/index.ts` (`pageBlocks`, `[Hero, Faq]` by default), and
-`BlockRenderer.tsx` renders them. A capability that adds blocks supersedes those
-two files, not the `Pages` collection.
 
 **D13 · Scheduled work and secret names are declarable.** `[deploy] crons`
 (emitted as `triggers.crons`) and `[deploy] secrets` (names only, listed beside
@@ -144,6 +142,11 @@ published.
 `--disable-transpile` instead of Payload's bundled tsx, so both outputs are
 gated pipeline artifacts. The Node floor is 22.18 and product `tsconfig.json`
 sets `erasableSyntaxOnly`.
+
+**D27 · Page blocks come from one list.** `Pages` takes its blocks from
+`src/payload/blocks/index.ts` (`pageBlocks`, `[Hero, Faq]` by default), and
+`BlockRenderer.tsx` renders them. A capability that adds blocks supersedes those
+two files, not the `Pages` collection.
 
 ## Not adopted
 
