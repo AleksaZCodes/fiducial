@@ -203,6 +203,17 @@ both a fact and an artifact, reconsider your pipeline boundaries.
 All decisions go into `docs/specs/` with a date stamp. Never edit a past decision.
 Supersede it with a new one. The history is the record.
 
+### 5.7 New section of a web product: its own unit, or a path in the one it is in?
+
+A section stays in its unit unless one of four questions is a yes: it ships on a
+different cadence, it carries dependencies the rest should not pay for, it runs
+untrusted code or holds a secret nothing else may read, or it needs a stack the
+rest cannot use. All four no is a path in the existing unit, and nothing is
+declared. A yes is an `[apps.<name>]` with a `[[mounts]]` entry; which address
+each unit answers lives in `fiducial.toml`, and the router modules, security
+headers, Worker configs and local dev are derived from it
+(`docs/specs/2026-12-07-address-space.md`, the deploy capability's `SKILL.md`).
+
 ---
 
 ## 6. The guard

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "homepage": "https://example.com",
+  "items": [
+    {
+      "cssVars": {
+        "dark": {
+          "accent": "oklch(0.27 0 0)",
+          "accent-foreground": "oklch(0.97 0 0)",
+          "background": "oklch(0.16 0 0)",
+          "border": "oklch(1 0 0 / 12%)",
+          "card": "oklch(0.21 0 0)",
+          "card-foreground": "oklch(0.97 0 0)",
+          "chart-1": "oklch(0.87 0 0)",
+          "chart-2": "oklch(0.72 0 0)",
+          "chart-3": "oklch(0.6 0 0)",
+          "chart-4": "oklch(0.47 0 0)",
+          "chart-5": "oklch(0.36 0 0)",
+          "destructive": "oklch(0.704 0.191 22.216)",
+          "doodle-accent": "oklch(0.87 0 0)",
+          "doodle-ink": "oklch(0.62 0 0)",
+          "foreground": "oklch(0.97 0 0)",
+          "input": "oklch(1 0 0 / 16%)",
+          "muted": "oklch(0.27 0 0)",
+          "muted-foreground": "oklch(0.72 0 0)",
+          "popover": "oklch(0.21 0 0)",
+          "popover-foreground": "oklch(0.97 0 0)",
+          "primary": "oklch(0.87 0 0)",
+          "primary-foreground": "oklch(0.21 0 0)",
+          "ring": "oklch(0.56 0 0)",
+          "secondary": "oklch(0.27 0 0)",
+          "secondary-foreground": "oklch(0.97 0 0)"
+        },
+        "light": {
+          "accent": "oklch(0.97 0 0)",
+          "accent-foreground": "oklch(0.205 0 0)",
+          "background": "oklch(1 0 0)",
+          "border": "oklch(0.922 0 0)",
+          "card": "oklch(1 0 0)",
+          "card-foreground": "oklch(0.205 0 0)",
+          "chart-1": "oklch(0.87 0 0)",
+          "chart-2": "oklch(0.556 0 0)",
+          "chart-3": "oklch(0.439 0 0)",
+          "chart-4": "oklch(0.371 0 0)",
+          "chart-5": "oklch(0.269 0 0)",
+          "destructive": "oklch(0.577 0.245 27.325)",
+          "doodle-accent": "oklch(0.32 0 0)",
+          "doodle-ink": "oklch(0.55 0 0)",
+          "foreground": "oklch(0.205 0 0)",
+          "input": "oklch(0.922 0 0)",
+          "muted": "oklch(0.97 0 0)",
+          "muted-foreground": "oklch(0.47 0 0)",
+          "popover": "oklch(1 0 0)",
+          "popover-foreground": "oklch(0.205 0 0)",
+          "primary": "oklch(0.32 0 0)",
+          "primary-foreground": "oklch(0.985 0 0)",
+          "radius": "0rem",
+          "ring": "oklch(0.6 0 0)",
+          "secondary": "oklch(0.97 0 0)",
+          "secondary-foreground": "oklch(0.205 0 0)"
+        },
+        "theme": {
+          "font-body": "\"Source Serif 4\", ui-serif, Georgia, serif",
+          "font-display": "\"Chakra Petch\", ui-sans-serif, system-ui, sans-serif",
+          "font-mono": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
+          "font-sans": "\"Source Serif 4\", ui-serif, Georgia, serif",
+          "font-script": "\"Caveat\", ui-serif, cursive"
+        }
+      },
+      "description": "Palette, type roles and radius from the split-site design system, in light and dark.",
+      "name": "theme",
+      "title": "split-site theme",
+      "type": "registry:theme"
+    }
+  ],
+  "name": "split-site"
+}

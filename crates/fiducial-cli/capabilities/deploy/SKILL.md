@@ -258,6 +258,127 @@ Every other request is a file, served without waking the Worker, so a page view
 costs nothing. `run_worker_first` without a `main` is refused: a path with
 nothing to run is a typo, not a setting.
 
+## Several units on one domain — `[hosts]` and `[[mounts]]`
+
+A product that declares `[hosts]` and `[[mounts]]` stops being one Worker. Each
+`[apps.<name>]` becomes a **unit** with its own Worker config
+(`apps/<name>/wrangler.jsonc`), and the mounts say which unit answers which
+address. Nothing declared means one host, one root mount and the one unit it
+always was, and every file derives byte for byte as before.
+
+```toml
+[deploy]
+zones = ["aleksa.works"]
+
+[hosts]
+main   = "aleksa.works"
+gifts  = "from.aleksa.works"
+spaces = "*.aleksa.works"
+
+[apps.gift]
+framework = "astro"
+trust     = "isolated"
+
+[apps.spaces]
+framework        = "astro"
+trust            = "isolated"
+provisions_hosts = true
+
+[[mounts]]
+host = "gifts"
+path = "/to"
+app  = "gift"
+```
+
+A host is a literal name or `*.` and one label. A mount is a host, a path
+pattern of literals and `*` (exactly one segment), and the unit that answers it
+and everything under it. A unit receives the full path, never a stripped one.
+The most specific mount wins: host first, literal before wildcard, then at the
+first differing segment a literal beats `*`, and a longer pattern beats its
+prefix. A path no mount covers on a declared host is a 404.
+
+`fid derive --ownership` prints the table, with what each mount shadows, and
+`fid derive --resolve from.aleksa.works/to/alex/card` names the unit that
+answers a URL. `fid dev` runs every unit locally on `<host>.localhost` through
+the same dispatcher the deploy uses.
+
+### What is derived
+
+| From | To |
+|---|---|
+| mounts and `calls` | a router module per unit (`address.generated.ts`) holding the patterns the unit must reserve, so a route inside another unit's mount is a `--check` failure rather than a silent shadow |
+| hosts, `trust` and `calls` | `connect-src` from the units a unit calls, `frame-ancestors` and CORS from the units that call it (credentialed only between shared units), and a cookie `Domain` only when shared units on different hosts need it |
+| mounts | per-unit routes and custom domains; `H/p` and `H/p/*`, never `H/p*`, because Cloudflare allows `*` only at the start of a host or the end of a path |
+| `calls` | service bindings (`SVC_<UNIT>`) |
+| a `*` inside a path | one generated dispatch Worker (`deploy/dispatch/`), because no route can express it |
+| a `*.` host | a wildcard route, and a note that the proxied wildcard DNS record must exist |
+| `provisions_hosts` | see below |
+
+An `isolated` unit gets none of the product's shared resources, secrets or
+session cookie. `trust` decides what is shared, not who may talk: `calls` is
+wiring.
+
+`[deploy] zones` lists the Cloudflare zones in the account. A route needs its
+zone's name, and a hostname's zone cannot be guessed from the name alone.
+
+### What `fid derive --check` refuses
+
+1. Two mounts on one address, a declared host with no mount.
+2. A route of a unit that falls inside a more specific mount of another unit.
+3. A mount or `calls` naming an undeclared host or unit.
+4. A cookie `Domain` that would also cover an isolated, wildcard or provisioned
+   host; the message names both sides.
+5. More than one unit with `provisions_hosts`.
+6. A provisioning unit that never calls `provisionable(`.
+7. Any derived file that no longer matches its sources.
+
+Next.js, SvelteKit and Astro units have their routes enumerated from files. A
+React Router, TanStack Start or Hono unit gets the runtime reserved patterns
+only, and `fid doctor` says which check was skipped.
+
+### Hosts the product does not declare
+
+`provisions_hosts = true` on one unit says its customers bring their own
+hostnames. It is a grant, so three things come with it:
+
+- `provisionable(hostname)` in the unit's address module returns false for a
+  declared domain, any name under or above one, an IP address and anything that
+  is not a hostname. The unit **must** call it before it registers a name, and
+  `--check` fails when nothing in the unit does.
+- `runtimeOriginAllowed(origin, registered)` accepts an origin only if it is
+  `https`, passes `provisionable` and the unit's own registry knows it. Units
+  that call or are called by the provisioner get it too, because their CORS and
+  CSP lists cannot name hosts that do not exist yet.
+- Cloudflare for SaaS custom hostnames in the zone, a `*/*` route to the unit,
+  and a **required secret**: `CLOUDFLARE_API_TOKEN`, created by you, scoped to
+  that zone, with *Zone > SSL and Certificates > Edit* (and *Zone > Workers
+  Routes > Edit* only if the same token deploys routes). The generated config
+  names it and the `wrangler secret put` line. Fiducial never creates, stores
+  or reads it. The proxied fallback origin record and the zone's fallback
+  origin setting are dashboard state wrangler cannot create; a note says so.
+
+Cloudflare's `*.example.com` matches hosts of any depth, so a unit on a
+wildcard host must refuse hosts its address module does not own.
+
+### Does this section get its own unit?
+
+Default to **no**: a section stays in the unit it is in. Ask four questions of
+the section, and answer each yes or no.
+
+1. **Release cadence.** Does it need to ship on a different schedule, or by a
+   different person, than the rest?
+2. **Heavy dependencies.** Does it pull in dependencies, or a bundle size, that
+   the rest should not pay for?
+3. **Untrusted code or secret isolation.** Does it run code you do not control,
+   or hold a secret nothing else may read? A yes here is `trust = "isolated"`.
+4. **Incompatible stack.** Does it need a framework or runtime the rest cannot
+   use?
+
+All four no: it stays in its unit, and a path in that unit's own routes is the
+whole change. Any yes: give it a unit and a mount, and write down which
+question it answered. Only a yes to the third question needs `isolated`; the
+other three can stay `shared`.
+
 ## TOML or JSONC — the output path decides
 
 A path ending `.json` or `.jsonc` is written as JSONC, anything else as TOML.

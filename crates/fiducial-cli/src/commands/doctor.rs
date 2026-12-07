@@ -54,6 +54,7 @@ pub fn run() -> Result<()> {
     if let Some(cfg) = &cfg {
         check_adapters(cfg, lock.as_ref(), &mut issues, &mut ok);
         check_apps(cfg, &mut issues, &mut ok);
+        check_address(cfg, &mut issues, &mut ok);
     }
 
     // ── 8. Hardcoded user-visible strings ─────────────────────────────────
@@ -150,6 +151,23 @@ fn check_apps(cfg: &Config, issues: &mut Vec<String>, ok: &mut Vec<String>) {
         ok.push(format!(
             "[apps]: {} app(s), every choice buildable and consistent",
             cfg.apps.len()
+        ));
+    }
+    for p in found {
+        issues.push(format!("fiducial.toml {p}"));
+    }
+}
+
+fn check_address(cfg: &Config, issues: &mut Vec<String>, ok: &mut Vec<String>) {
+    if !crate::address::Space::is_declared(cfg) {
+        return;
+    }
+    let found = crate::address::problems(cfg);
+    if found.is_empty() {
+        ok.push(format!(
+            "[hosts]/[[mounts]]: {} host(s), {} mount(s), every address owned once",
+            cfg.hosts.len(),
+            cfg.mounts.len()
         ));
     }
     for p in found {

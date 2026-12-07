@@ -1,0 +1,45 @@
+{
+  "//": "Derived by `fid skills sync` from the installed capabilities. Do not edit.",
+  "skills": [
+    {
+      "id": "cloudflare-frameworks",
+      "install": "run `fid skills sync --install`, which runs the `skills` CLI",
+      "paths": [
+        "**/vite.config.*",
+        "**/astro.config.*",
+        "**/svelte.config.*",
+        "**/react-router.config.*"
+      ],
+      "skills": [
+        "frameworks-on-cloudflare"
+      ],
+      "why": "How Astro, SvelteKit, React Router and TanStack Start build for Workers is set by their Cloudflare integration, which changes; this skill is Cloudflare's current guidance."
+    },
+    {
+      "id": "cloudflare-workers",
+      "install": "run `fid skills sync --install`, which runs the `skills` CLI",
+      "paths": [
+        "**/wrangler.jsonc",
+        "**/wrangler.json",
+        "**/wrangler.toml"
+      ],
+      "skills": [
+        "wrangler",
+        "workers-best-practices"
+      ],
+      "why": "Wrangler configuration and the Workers runtime change between releases; Cloudflare's skills carry the current ones, and what you remember may not be."
+    },
+    {
+      "id": "shadcn",
+      "install": "run `fid skills sync --install`, which runs the `skills` CLI",
+      "paths": [
+        "**/components.json",
+        "**/components/ui/**"
+      ],
+      "skills": [
+        "shadcn"
+      ],
+      "why": "shadcn components are added and updated through its CLI and registry rules; hand-editing them or adding one by copy drifts from the registry."
+    }
+  ]
+}

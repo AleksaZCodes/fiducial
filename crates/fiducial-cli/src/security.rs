@@ -116,12 +116,41 @@ pub static SECURITY_HEADERS: &[SecurityHeader] = &[
 /// unreachable in the meantime — `docs/specs/2026-09-20-hsts-preload.md`). So it
 /// is off unless a product declares it, and `fid derive` is where it is written.
 pub fn headers(hsts_preload: bool) -> Vec<(&'static str, String)> {
+    headers_for(hsts_preload, None)
+}
+
+pub fn headers_for(
+    hsts_preload: bool,
+    policy: Option<&crate::address::policy::Policy>,
+) -> Vec<(&'static str, String)> {
     SECURITY_HEADERS
         .iter()
         .map(|h| {
             let mut v = h.value.to_string();
             if hsts_preload && h.name == "Strict-Transport-Security" {
                 v.push_str("; preload");
+            }
+            if let Some(p) = policy {
+                match h.name {
+                    "Content-Security-Policy" => {
+                        if !p.connect_src.is_empty() {
+                            v = v.replace(
+                                "connect-src 'self'",
+                                &format!("connect-src 'self' {}", p.connect_src.join(" ")),
+                            );
+                        }
+                        if !p.frame_ancestors.is_empty() {
+                            v = v.replace(
+                                "frame-ancestors 'none'",
+                                &format!("frame-ancestors {}", p.frame_ancestors.join(" ")),
+                            );
+                        }
+                    }
+                    "X-Frame-Options" if !p.frame_ancestors.is_empty() => {
+                        v = "SAMEORIGIN".to_string();
+                    }
+                    _ => {}
+                }
             }
             (h.name, v)
         })
@@ -200,7 +229,15 @@ const FRAMED_BY_PAIRS: &str = concat!(
 
 /// The text of one derived file.
 pub fn render(format: Format, hsts_preload: bool) -> String {
-    let headers = headers(hsts_preload);
+    render_for(format, hsts_preload, None)
+}
+
+pub fn render_for(
+    format: Format,
+    hsts_preload: bool,
+    policy: Option<&crate::address::policy::Policy>,
+) -> String {
+    let headers = headers_for(hsts_preload, policy);
     let note = |prefix: &str| {
         DERIVED
             .lines()

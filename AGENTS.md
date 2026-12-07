@@ -326,6 +326,7 @@ rule that matters most.
 | `fid add` | Add an app, module, or firmware target to this product |
 | `fid capability` | Manage capabilities installed in this product |
 | `fid derive` | Run declared pipelines (`--check` fails CI on stale artifacts) |
+| `fid dev` | Run every app of the declared address space together, behind the derived dispatcher |
 | `fid upgrade` | Pull upstream template and package updates into this product |
 | `fid graph` | Emit the facts → pipelines → artifacts dependency graph |
 | `fid release` | Platform version management and version-skew enforcement |

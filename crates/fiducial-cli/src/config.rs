@@ -72,6 +72,10 @@ pub struct Config {
     /// `[apps.<name>]` — what each app is built with (`crate::apps`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub apps: std::collections::BTreeMap<String, crate::apps::App>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub hosts: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mounts: Vec<crate::address::Mount>,
 
     /// Every other top-level block, kept verbatim.
     ///
@@ -597,7 +601,7 @@ impl Identity {
 /// already reads a fixed `env.DB`. What is not derivable is everything only the
 /// Cloudflare account knows: the database's id, the bucket's name, the route.
 /// Those live here; the bindings are generated around them.
-#[derive(Debug, Clone, Default, Deserialize, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Deploy {
     /// Worker name. Defaults to `<product>-worker` when left empty.
@@ -628,6 +632,12 @@ pub struct Deploy {
     /// its `workers.dev` subdomain declares none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub route: String,
+
+    /// The Cloudflare zones (domains registered in the account) the declared
+    /// hosts live in. A host's zone is the longest entry that is the host or a
+    /// parent of it; a route needs it, a custom domain does not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zones: Vec<String>,
 
     /// Whether `route` is a **custom domain** rather than a zone route.
     ///
@@ -858,6 +868,7 @@ impl Deploy {
             && self.r2_bucket_name.is_empty()
             && self.queue_name.is_empty()
             && self.route.is_empty()
+            && self.zones.is_empty()
             && self.shape.is_empty()
             && self.kv_namespaces.is_empty()
             && self.run_worker_first.is_empty()

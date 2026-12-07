@@ -1,0 +1,450 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   The marks layer — shape, annotation, and surfaces.
+
+   Installed by the `design` capability. Import it from your global stylesheet,
+   after Tailwind and after the token block:
+
+     @import "tailwindcss";
+     @import "./tokens.css";   ·  derived by fid derive, pipeline: design
+     @import "./marks.css";    ·  this file — mechanism only
+
+   (Those are written with a middot rather than a CSS comment on purpose: a
+   nested comment closes the outer one, and the `@import` below it goes live.
+   This file importing itself is an infinite resolve, and the error names the
+   stylesheet that imported it rather than this line.)
+
+   Everything here reads tokens and declares none: no colour, no family and no
+   size is written in this file. That is the point — it is the mechanism, and
+   every value lives in `design-system.md`, which `fid derive` turns into
+   `tokens.css`.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+/* Layering: one rule, in one place.
+
+   Sticky chrome (a header, a footer bar) sits at `z-50`. Anything that opens
+   OVER the page — a menu, a popover, the language picker's list — sits at
+   `--z-overlay`, above all of it.
+
+   The number alone is not the rule; where it goes is. A Base UI popup is
+   wrapped in a *positioner*, and it is the positioner that is placed, so it is
+   the positioner that needs the `z-index`. Put it on the popup inside and it
+   does nothing at all: the popup is not positioned, so the positioner stays at
+   `auto` and paints beneath a sticky header however high the number is. That
+   is how a menu opening from a footer once slid under the navbar. */
+:root {
+  --z-overlay: 1000;
+}
+
+@layer components {
+  /* ── Named type steps live in tokens.css ──────────────────────────────────
+     They used to be written here by hand. They are now derived from the
+     `fid:scale` block in `design-system.md` by `fid derive`, because a scale
+     written in two places is a scale that drifts — and this file is the half
+     that cannot be derived, so it should not be carrying values at all.
+
+     Everything below is mechanism: it reads tokens and declares none. */
+
+  /* ── Annotation ────────────────────────────────────────────────────────────
+     The script role, and the only place it is allowed to appear. */
+
+  .doodle-note {
+    display: inline-block;
+    font-family: var(--type-script);
+    font-size: 1.5rem;
+    line-height: 1.2;
+    font-weight: 600;
+    /* The tilt is set inline by the <Note> component so it can vary per mark;
+       a single fixed angle across a page reads as a template, not a hand. */
+    transform-origin: center;
+  }
+
+  /* ── Hand-drawn marks ──────────────────────────────────────────────────────
+     Every path in the set carries pathLength="1", so one rule draws all of
+     them at the same rate regardless of their real geometry. */
+
+  .doodle path {
+    vector-effect: non-scaling-stroke;
+  }
+
+  .doodle-draw path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: doodle-draw 900ms cubic-bezier(0.32, 0.72, 0.3, 1) forwards;
+    animation-delay: var(--doodle-delay, 0ms);
+  }
+
+  @keyframes doodle-draw {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  /* Where the browser supports scroll-driven animation, the mark draws as it
+     enters the viewport rather than on mount — which is what makes it read as
+     a reaction to the content rather than a page-load effect. No JavaScript,
+     no "use client", and a plain time-based draw everywhere else. */
+  @supports (animation-timeline: view()) {
+    .doodle-draw path {
+      animation-timeline: view();
+      animation-range: entry 10% cover 35%;
+      animation-fill-mode: both;
+      /* Scroll-driven animations are progressed by scroll position, so a
+         duration is meaningless here — but the per-path delay is too, which is
+         why the staggered marks collapse to a single synchronised stroke under
+         this branch. That is the correct trade: a stagger tied to scroll
+         position fights the reader's thumb. */
+      animation-delay: 0ms;
+    }
+  }
+
+  /* A mark is emphasis. Emphasis that moves when someone asked for no motion
+     is just motion. Draw it instantly and completely. */
+  @media (prefers-reduced-motion: reduce) {
+    .doodle-draw path {
+      animation: none;
+      stroke-dashoffset: 0;
+    }
+  }
+
+  /* ── Filled marks ──────────────────────────────────────────────────────────
+     The arrow set is drawn as filled outlines rather than stroked paths, so
+     `stroke-dasharray` has nothing to dash and the rules above draw nothing at
+     all. The equivalent is a directional wipe: the mark is clipped to zero
+     along its own axis and opened up.
+
+     `--doodle-wipe` is set per mark by the <Arrow> component from the `from`
+     field in its table, because the direction is a property of how the mark
+     was drawn, not of where it sits on the page. A mark wiped the wrong way
+     reads as footage played backwards. */
+
+  .doodle-fill {
+    --doodle-wipe: inset(0 100% 0 0);
+  }
+
+  .doodle-fill-draw {
+    clip-path: var(--doodle-wipe);
+    animation: doodle-wipe 700ms cubic-bezier(0.32, 0.72, 0.3, 1) forwards;
+    animation-delay: var(--doodle-delay, 0ms);
+  }
+
+  @keyframes doodle-wipe {
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+
+  @supports (animation-timeline: view()) {
+    .doodle-fill-draw {
+      animation-timeline: view();
+      animation-range: entry 10% cover 35%;
+      animation-fill-mode: both;
+      animation-delay: 0ms;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .doodle-fill-draw {
+      animation: none;
+      clip-path: none;
+    }
+  }
+
+  /* ── Chamfer ───────────────────────────────────────────────────────────────
+     A chamfered box with a real border, which clip-path alone cannot do:
+     clipping cuts the stroke off along the diagonal and leaves the corners
+     bare. So the element's own background paints the edge and an inset
+     pseudo-element paints the fill.
+
+     `isolation: isolate` keeps the pseudo-element's z-index:-1 inside this
+     element's stacking context, so it sits above the edge but below the
+     content — including bare text nodes, which a `> *` rule would miss.
+
+     Callers set --edge and --fill; everything else follows.
+
+     ── These are the OPT-IN, not the default ──────────────────────────────────
+
+     A component should say what it is — `.shape-panel`, `.shape-control`,
+     `.shape-chip` — and never how its corner is cut. Those classes are
+     GENERATED into tokens.css from the `strategy` in `design-system.md`, so a
+     product that declares `round` gets a real border and a real radius out of
+     every shipped component, and flipping one word re-renders all of them.
+
+     `.cham-*` here is the other thing: an explicit cut on one element, wanted
+     for its own sake. It works in any product, including one that is otherwise
+     entirely rounded, which is the point — the chamfer is an artistic addition
+     available anywhere, not the house style forced everywhere.
+
+     Reach for `.shape-*` when you mean "this is a card". Reach for `.cham`
+     when you mean "cut this one".
+
+     This comment used to claim these classes were inert under `round`. They
+     were not — nothing connected the strategy to them, and every shipped
+     component hardcoded `.cham`, so a product choosing `round` still got
+     clipped octagons. That is fixed by generating `.shape-*`; the note is kept
+     because a switch that silently does nothing is worth remembering. */
+
+  .cham,
+  .cham-sm,
+  .cham-xs,
+  .cham-b,
+  .cham-t {
+    --edge: var(--border);
+    --fill: var(--card);
+    position: relative;
+    isolation: isolate;
+    background: var(--edge);
+  }
+
+  /* ── Why the inner chamfer is smaller than the outer one ──────────────────
+     The fill is inset by the border width on each side, and it used to be
+     clipped with the *same* `--c`. That draws a diagonal 41% too thick, and it
+     is visible: every cut corner looked heavier than the straight edges beside
+     it, on every card and every button.
+
+     The geometry. The outer cut is the line `x + y = c`, whose distance from
+     the corner is `c/√2`. Insetting the box by `w` shifts that line to
+     `x + y = c' + 2w`. The gap between the two — the border as you see it on
+     the diagonal — is `(c' + 2w − c)/√2`. Setting that equal to `w`, which is
+     what the straight edges get:
+
+         c' = c − (2 − √2)·w   ≈   c − 0.5858·w
+
+     Insetting alone moves a 45° line by `w√2`, which is where the 1.41 came
+     from. The inner chamfer has to shrink to take it back. */
+  .cham::before,
+  .cham-sm::before,
+  .cham-xs::before,
+  .cham-b::before,
+  .cham-t::before {
+    content: "";
+    position: absolute;
+    /* Weighted bottom and right — this is the default, not a modifier.
+       A clip-path element cannot cast an outer box-shadow, so the edge is the
+       only surface elevation can live on. Pushing the fill further off the
+       bottom-right thickens exactly those edges, and the two corners between
+       grade from light to heavy, which is what a bevel under one light source
+       does.
+
+       It was briefly an opt-in called `.cham-lift`, which meant every surface
+       in the product kept the flat border and nobody saw it. A depth cue that
+       has to be remembered at each call site is a depth cue the product does
+       not have. */
+    inset: var(--border-w) var(--border-w-heavy) var(--border-w-heavy) var(--border-w);
+    z-index: -1;
+    background: var(--fill);
+    --c: calc(var(--c-outer) - 0.5857864 * var(--border-w));
+  }
+
+  /* `--border-w-heavy` is NOT declared here. It is emitted into `tokens.css`
+     from `edge_weight` in `design-system.md`, because how loud the weighted
+     edge is turned out to be exactly the kind of taste value a product picks —
+     and it was briefly written as a literal `* 3` in this file and again in
+     `design.rs`, which is two copies of a number the declaration owns.
+
+     Set `edge_weight = 1.0` to flatten every surface without removing the
+     mechanism. */
+
+  /* Flat, for the surface that genuinely is not raised: something inset into
+     the page, or a control inside another chamfered box where a second bevel
+     would read as two light sources. */
+  .cham-flat::before {
+    inset: var(--border-w);
+  }
+
+  /* All four corners cut. `--c-outer` is the only thing that differs between
+     the three sizes, so the polygon is written once and inherited. */
+  .cham,
+  .cham::before,
+  .cham-sm,
+  .cham-sm::before,
+  .cham-xs,
+  .cham-xs::before {
+    clip-path: polygon(
+      var(--c) 0,
+      calc(100% - var(--c)) 0,
+      100% var(--c),
+      100% calc(100% - var(--c)),
+      calc(100% - var(--c)) 100%,
+      var(--c) 100%,
+      0 calc(100% - var(--c)),
+      0 var(--c)
+    );
+  }
+
+  /* The outer element takes the declared corner; the fill takes the corrected
+     one through the rule above. */
+  .cham,
+  .cham-sm,
+  .cham-xs,
+  .cham-b,
+  .cham-t {
+    --c: var(--c-outer);
+  }
+
+  /* A chamfer must stay under half the element's height, or the two cuts on
+     one edge meet and the box degenerates into a lozenge. That constraint is
+     why there are three sizes and not one scalar:
+       .cham     panels and cards       — taller than ~5rem
+       .cham-sm  buttons, nav controls  — ~2.25rem and up
+       .cham-xs  chips and pills        — ~1.75rem and up */
+  .cham {
+    --c-outer: var(--corner-panel);
+  }
+  .cham-sm {
+    --c-outer: var(--corner-control);
+  }
+  .cham-xs {
+    --c-outer: var(--corner-chip);
+  }
+
+  /* Bottom corners only — the shape of a bar hanging from the top of the
+     viewport, rather than a panel floating near it. */
+  .cham-b {
+    --c-outer: var(--corner-band, var(--corner-panel));
+  }
+
+  /* Top corners only — the shape of a band rising from the bottom of the page,
+     which is the footer. The mirror of `.cham-b`: together they make the page's
+     two fixed bands cut toward the content and flush toward the viewport edge,
+     so neither shows a corner floating in the middle of nothing. */
+  .cham-t {
+    --c-outer: var(--corner-band, var(--corner-panel));
+  }
+
+  .cham-t,
+  .cham-t::before {
+    clip-path: polygon(
+      var(--c) 0,
+      calc(100% - var(--c)) 0,
+      100% var(--c),
+      100% 100%,
+      0 100%,
+      0 var(--c)
+    );
+  }
+
+  /* No bottom inset: the footer's bottom edge is the bottom of the document,
+     and an edge drawn there is a line under the last thing on the page. */
+  .cham-t::before {
+    inset: var(--border-w) var(--border-w-heavy) 0 var(--border-w);
+  }
+
+  .cham-b,
+  .cham-b::before {
+    clip-path: polygon(
+      0 0,
+      100% 0,
+      100% calc(100% - var(--c)),
+      calc(100% - var(--c)) 100%,
+      var(--c) 100%,
+      0 calc(100% - var(--c))
+    );
+  }
+
+  .cham-b::before {
+    inset: 0 var(--border-w) var(--border-w) var(--border-w);
+  }
+
+  /* An outline control.
+     `--fill: transparent` looks like the obvious way to get one and is a trap:
+     the element's own background is what paints the chamfered edge, so a
+     transparent fill reveals `--edge` across the whole box and the button comes
+     out as a solid border-coloured slab. The fill must be opaque, and on a
+     page-coloured surface that means --background.
+
+     On a tinted band, set --fill to that band's colour at the call site. */
+  .cham-outline {
+    --edge: var(--border);
+    --fill: var(--background);
+  }
+
+  .cham-outline:hover {
+    --fill: var(--muted);
+  }
+
+  /* ── Frosted surface ───────────────────────────────────────────────────────
+     Blurred AND substantial, which is a pair of requirements that fight unless
+     the whole surface is translucent.
+
+     This did not work before, and it failed in a way that looked like success.
+     The blur was on the fill pseudo-element, on the reasoning that the fill is
+     what carries the translucent surface. But a chamfered box paints its EDGE
+     with the element's own background, so the pseudo-element's backdrop was
+     that opaque edge colour, not the page. `backdrop-filter` was blurring a
+     flat fill. The bar rendered as an opaque slab and every declaration in the
+     block was, individually, correct.
+
+     So the blur moves to the element itself, and the edge becomes translucent
+     along with the fill. Now the backdrop is the page, both bands let it
+     through, and the blur has something to do.
+
+     Opacity is deliberately high — the point is a surface you cannot read
+     through, not a window. Text scrolling under the bar must not compete with
+     the navigation on top of it. */
+
+  .frosted {
+    --fill: var(--surface-veil, var(--card));
+    /* Translucent too. An opaque edge is a band with nothing behind it. */
+    --edge: color-mix(in oklch, var(--border) 78%, transparent);
+  }
+
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .frosted {
+      -webkit-backdrop-filter: blur(14px) saturate(180%);
+      backdrop-filter: blur(14px) saturate(180%);
+    }
+  }
+
+  /* Where backdrop-filter is unsupported the surface goes fully opaque.
+     Legibility is not a progressive enhancement: without the blur, a 75%
+     surface over running text is just text with text behind it. */
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .frosted {
+      --fill: var(--background);
+      --edge: var(--border);
+    }
+  }
+
+  /* ── Grain ─────────────────────────────────────────────────────────────────
+     One fixed layer over the whole viewport, not a texture on each surface.
+
+     That is a performance decision before it is a design one. A noise image
+     attached to a scrolling container repaints every frame of every scroll;
+     one `position: fixed` layer is composited once and then left alone. The
+     skills that ask for texture and the ones that ask for 60fps agree on this
+     exact point, and it is the only arrangement that satisfies both.
+
+     The noise is generated by an SVG filter rather than shipped as a PNG, so
+     it costs no request, no cache entry and no decode, and it is resolution
+     independent — it does not go soft on a 3x display the way a tiled bitmap
+     does.
+
+     `mix-blend-mode` rather than plain alpha: multiply on a light page darkens
+     the speckle into the paper, which is what grain does. Plain alpha would lay
+     grey dots ON the page instead, which is what dust does. */
+  .grain {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    pointer-events: none;
+    opacity: var(--grain-opacity);
+    mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  }
+
+  :root.dark .grain {
+    /* Multiply on a dark ground does nothing — there is no light to remove.
+       Screen adds the speckle instead, which is the same physical effect seen
+       from the other side. */
+    mix-blend-mode: screen;
+  }
+
+  /* Grain is texture, and texture is not information. Anyone who has asked for
+     less motion has usually also asked for less noise; more to the point, a
+     static dither over the whole viewport is a known migraine trigger. */
+  @media (prefers-reduced-motion: reduce) {
+    .grain {
+      display: none;
+    }
+  }
+}
