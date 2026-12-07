@@ -1,0 +1,23 @@
+import type { Page } from "@/payload/payload-types";
+import FaqBlock from "./FaqBlock";
+import HeroBlock from "./HeroBlock";
+
+type Block = NonNullable<Page["blocks"]>[number];
+
+export default function BlockRenderer({ blocks }: { blocks?: Block[] | null }) {
+  if (!blocks?.length) return null;
+  return (
+    <>
+      {blocks.map((block) => {
+        switch (block.blockType) {
+          case "hero":
+            return <HeroBlock key={block.id as string} {...block} />;
+          case "faq":
+            return <FaqBlock key={block.id as string} {...block} />;
+          default:
+            return null;
+        }
+      })}
+    </>
+  );
+}

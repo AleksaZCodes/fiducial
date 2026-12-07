@@ -5,6 +5,12 @@ out** — `MISSION.md` principle 1, applied to the facts a product's legal ident
 is made of: jurisdiction, data protection contact, and cookie categories, layered
 over the entity declared in `[brand]`.
 
+> **Not legal advice.** Every page this capability generates is a typed starting
+> point, marked on the page as unreviewed until `[legal] last_updated` records a
+> review. A qualified lawyer in the declared jurisdiction checks it before it is
+> published, and again whenever the jurisdiction, the entity, the cookie
+> categories or `[analytics]` change.
+
 ## The loop
 
 ```

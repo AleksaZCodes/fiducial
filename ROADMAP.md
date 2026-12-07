@@ -713,6 +713,41 @@ deployed as its own unit behind one address space (`[hosts]`, `[[mounts]]`,
 **Do not** add a framework because it is current. Each earns a place by being
 the right answer to a question `fid new` asks.
 
+### A database-backed CMS, analytics and consent — *terminal* ✅
+
+Keystatic, Tina and Pages CMS edit files, which is why they are the default and
+why `fid derive --check` can hold them. None of them can hold a form submission
+or an order written at 23:40. A site whose content is a database gets
+**Payload 3** on Workers with D1 and R2, through the `nextjs` deploy shape, and
+the spec is `docs/specs/2026-12-07-payload-analytics-and-consent.md`.
+
+**Shipped (0.47.0):**
+- `payload`: admin, staff-only auth whose access control calls `can()` from
+  `@fiducial/identity`, Pages with blocks from one list (`pageBlocks`), Media on
+  R2, SiteSettings, per-page revalidation, a nightly D1 export to R2, and the
+  Payload CLI running on native Node so its types and import map are gated
+  outputs. `scripts/verify-payload.sh` installs, typechecks, builds and
+  dry-run-deploys a scaffold.
+- `[deploy] crons` and `[deploy] secrets` (names, never values).
+- `analytics`: one contract, many providers at once, cookieless by default,
+  retention declared once and enforced by a cron.
+- `consent`: its own opt-in capability; the default site sets nothing that
+  needs one.
+- The legal wording is cookieless and derived from `[analytics]`, and RS gains a
+  distance-selling page. All of it is generated, marked for human review, and
+  not legal advice.
+
+Domain capabilities built on `payload` (a catalog, orders) live outside this
+repository as external capabilities.
+
+**Left:**
+
+| Item | State |
+|---|---|
+| Payload's admin in Serbian: `@payloadcms/translations` ships `hr` and no `sr`; contribute it upstream | ⬜ |
+| Lighthouse mobile ≥ 90 and a live D1 backup, measured against a Workers preview with real bindings | ⬜ |
+| `payload` on a named app (`[apps.<name>]`) rather than only `apps/web` | ⬜ |
+
 ### The design system, in the standards — *multiplying* 🟡
 
 **Decided 2026-11-16 after reading the three specs.** Three formats describe

@@ -376,6 +376,8 @@ fn executor_inputs(pipeline: &Pipeline, root: &Path) -> Vec<String> {
             v
         }
         "fid-legal" => cfg(&["legal", "brand", "i18n"]),
+        "fid-analytics" => cfg(&["analytics", "capabilities"]),
+        "fid-consent" => cfg(&["legal", "capabilities"]),
         "fid-deploy" => {
             let mut v = cfg(&["deploy", "adapters", "product.name"]);
             if config().is_some_and(|c| crate::address::Space::is_declared(&c)) {
@@ -625,6 +627,15 @@ pub(crate) fn outputs_not_applicable(pipeline: &Pipeline, root: &Path) -> Vec<St
                 .cloned()
                 .collect()
         }
+        // The Payload codegen pipeline calls the Payload CLI through
+        // node_modules, so its outputs are not applicable until node_modules
+        // exists. `fid derive --check` skips them when node_modules is absent.
+        "shell"
+            if pipeline.name == "payload-codegen"
+                && !root.join("apps/web/node_modules").is_dir() =>
+        {
+            pipeline.outputs.clone()
+        }
         _ => Vec::new(),
     }
 }
@@ -677,6 +688,9 @@ fn not_applicable_reason(pipeline: &Pipeline, output: &str, root: &Path) -> Stri
         "fid-hardware" => "hardware/product.toml declares no `[firmware] mcu`".to_string(),
         "shell" if pipeline.name == "cms" => {
             "[cms] editor = \"pages\" is hosted and needs no apps/cms workspace".to_string()
+        }
+        "shell" if pipeline.name == "payload-codegen" => {
+            "apps/web/node_modules is absent (run pnpm install in apps/web first)".to_string()
         }
         other => format!("`{other}` does not derive it in this configuration"),
     }
@@ -983,8 +997,18 @@ fn run_check(pipelines: &[&Pipeline], lock: &Lock, root: &Path) -> Result<()> {
                 issues.extend(crate::protocol::typed_literals(root, &file));
             }
         }
-        if pipeline.executor == "fid-legal" {
+        if pipeline.executor == "fid-legal" || pipeline.executor == "fid-consent" {
             issues.extend(crate::legal::preticked_consent(root));
+        }
+        if pipeline.executor == "fid-analytics" {
+            if let Ok(config) = Config::load(&root.join(crate::config::CONFIG_FILE)) {
+                if let Some(problem) = crate::analytics::problem(
+                    &config.analytics.providers,
+                    &config.capabilities.enabled,
+                ) {
+                    issues.push(format!("  fid-analytics: {problem}"));
+                }
+            }
         }
         if pipeline.executor == "fid-i18n" {
             issues.extend(untranslated_values(pipeline, root));
@@ -1729,10 +1753,31 @@ struct DeployPlan {
     services: Vec<(String, String)>,
     notes: Vec<String>,
     declared: bool,
+    crons: Vec<String>,
 }
 
 fn deploy_plan(config: &Config) -> Result<DeployPlan> {
-    deploy_plan_with(config, &config.deploy, config.deploy.resolve_shape()?, true)
+    let mut d = config.deploy.clone();
+    with_analytics(config, &mut d);
+    deploy_plan_with(config, &d, config.deploy.resolve_shape()?, true)
+}
+
+fn with_analytics(config: &Config, d: &mut crate::config::Deploy) {
+    if config.analytics.is_empty() {
+        return;
+    }
+    let add = |list: &mut Vec<String>, item: &str| {
+        if !list.iter().any(|x| x == item) {
+            list.push(item.to_string());
+        }
+    };
+    add(&mut d.crons, crate::analytics::RETENTION_CRON);
+    add(&mut d.secrets, crate::analytics::CRON_SECRET);
+    for id in &config.analytics.providers {
+        for secret in crate::analytics::find(id).map_or(&[][..], |p| p.secrets) {
+            add(&mut d.secrets, secret);
+        }
+    }
 }
 
 fn deploy_plan_with(
@@ -1923,6 +1968,12 @@ fn deploy_plan_with(
     }
     let mut seen = std::collections::HashSet::new();
     secrets.retain(|s| seen.insert(*s));
+    let mut all_secrets: Vec<String> = secrets.into_iter().map(str::to_string).collect();
+    for s in &d.secrets {
+        if !all_secrets.contains(s) {
+            all_secrets.push(s.clone());
+        }
+    }
 
     Ok(DeployPlan {
         name,
@@ -1945,7 +1996,8 @@ fn deploy_plan_with(
             .iter()
             .map(|o| (o.binding.clone(), o.class.clone()))
             .collect(),
-        secrets: secrets.into_iter().map(str::to_string).collect(),
+        secrets: all_secrets,
+        crons: d.crons.clone(),
         routes: Vec::new(),
         custom_domains: Vec::new(),
         services: Vec::new(),
@@ -1985,6 +2037,8 @@ fn overlay(base: &crate::config::Deploy, over: &crate::config::Deploy) -> crate:
         .extend(over.durable_objects.iter().cloned());
     d.vars
         .extend(over.vars.iter().map(|(k, v)| (k.clone(), v.clone())));
+    d.crons.extend(over.crons.iter().cloned());
+    d.secrets.extend(over.secrets.iter().cloned());
     d
 }
 
@@ -2018,8 +2072,12 @@ fn unit_deploy(config: &Config, space: &crate::address::Space, unit: &str) -> Re
         base.assets_directory = String::new();
         base.assets_binding = String::new();
         base.run_worker_first = Vec::new();
+        base.crons = Vec::new();
     }
     let mut d = overlay(&base, own);
+    if unit == "web" {
+        with_analytics(config, &mut d);
+    }
     d.shape = crate::apps::shape_of(&u.framework).to_string();
     let shape = d.resolve_shape()?;
     let name = if !own.name.is_empty() {
@@ -2323,6 +2381,12 @@ fn render_wrangler_toml(p: &DeployPlan) -> String {
         out.push_str(&format!("id = \"{id}\"\n"));
     }
 
+    if !p.crons.is_empty() {
+        let exprs: Vec<String> = p.crons.iter().map(|c| format!("\"{c}\"")).collect();
+        out.push_str("\n[triggers]\n");
+        out.push_str(&format!("crons = [{}]\n", exprs.join(", ")));
+    }
+
     if !p.secrets.is_empty() {
         out.push_str("\n# Secrets this product's adapters read. Set each with:\n");
         for s in &p.secrets {
@@ -2500,6 +2564,14 @@ fn render_wrangler_jsonc(p: &DeployPlan) -> String {
             "  // [deploy.durable_objects] — classes exported from `main`.\n  \"durable_objects\": {{ \"bindings\": [\n{}\n  ] }},\n  \"migrations\": [{{ \"tag\": \"v1\", \"new_sqlite_classes\": [{}] }}]",
             bindings.join(",\n"),
             classes.join(", ")
+        ));
+    }
+
+    if !p.crons.is_empty() {
+        let exprs: Vec<String> = p.crons.iter().map(|c| q(c)).collect();
+        fields.push(format!(
+            "  \"triggers\": {{ \"crons\": [{}] }}",
+            exprs.join(", ")
         ));
     }
 
@@ -3875,7 +3947,14 @@ fn run_fid_legal(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
     }
     config.brand.validate()?;
 
-    let rendered = crate::legal::render_legal_ts(legal, &config.brand, &locales, &default_locale)?;
+    let analytics_ctx = crate::legal::AnalyticsContext::from_analytics(&config.analytics);
+    let rendered = crate::legal::render_legal_ts(
+        legal,
+        &config.brand,
+        &locales,
+        &default_locale,
+        &analytics_ctx,
+    )?;
 
     for out in &pipeline.outputs {
         let abs = working_dir.join(out);
@@ -3883,15 +3962,209 @@ fn run_fid_legal(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("creating parent for `{out}`"))?;
         }
-        // `consent.ts` is the consent rules; any other output is the pages.
-        let content = if out.ends_with("consent.ts") {
-            crate::legal::render_consent_ts(legal)
-        } else {
-            rendered.clone()
-        };
-        std::fs::write(&abs, &content).with_context(|| format!("writing {out}"))?;
+        std::fs::write(&abs, &rendered).with_context(|| format!("writing {out}"))?;
     }
 
+    Ok(())
+}
+
+// ── Built-in fid-analytics executor ──────────────────────────────────────────
+
+fn run_fid_analytics(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
+    let config = Config::load(&working_dir.join(CONFIG_FILE))
+        .context("fid-analytics needs [analytics] and [capabilities] in fiducial.toml")?;
+
+    if config.analytics.is_empty() {
+        bail!(
+            "fid-analytics: [analytics] is not declared in fiducial.toml.\n\
+             Add [analytics] with providers (the `analytics` capability seeds a \
+             placeholder — `fid add capability analytics`)."
+        );
+    }
+
+    config.analytics.validate(&config.capabilities)?;
+
+    let analytics_ts = render_analytics_ts(&config);
+    let retention_ts = render_analytics_retention_ts(&config);
+
+    let outputs: Vec<&str> = pipeline.outputs.iter().map(|s| s.as_str()).collect();
+
+    let first = outputs
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("fid-analytics: pipeline declares no outputs"))?;
+    let abs = working_dir.join(first);
+    if let Some(parent) = abs.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("creating parent for `{first}`"))?;
+    }
+    std::fs::write(&abs, &analytics_ts).with_context(|| format!("writing {first}"))?;
+
+    if let Some(second) = outputs.get(1) {
+        let abs2 = working_dir.join(second);
+        if let Some(parent) = abs2.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("creating parent for `{second}`"))?;
+        }
+        std::fs::write(&abs2, &retention_ts).with_context(|| format!("writing {second}"))?;
+    }
+
+    Ok(())
+}
+
+fn render_analytics_retention_ts(config: &crate::config::Config) -> String {
+    let days = config.analytics.retention_days;
+    format!(
+        "// generated by `fid derive` — do not edit\n\
+         // source of truth: [analytics] retention_days in fiducial.toml\n\
+         //\n\
+         // To change the window: edit [analytics] retention_days and re-run `fid derive`.\n\
+         // Both this constant and the privacy notice update together — `fid derive --check`\n\
+         // catches a stale file before it reaches production.\n\
+         \n\
+         export const ANALYTICS_RETENTION_DAYS = {days};\n\
+         \n\
+         export async function cleanupAnalyticsEvents(db: D1Database): Promise<number> {{\n\
+         \u{20}\u{20}const cutoff = Date.now() - ANALYTICS_RETENTION_DAYS * 24 * 60 * 60 * 1000;\n\
+         \u{20}\u{20}const result = await db\n\
+         \u{20}\u{20}\u{20}\u{20}.prepare(\"DELETE FROM analytics_events WHERE ts < ?\")\n\
+         \u{20}\u{20}\u{20}\u{20}.bind(cutoff)\n\
+         \u{20}\u{20}\u{20}\u{20}.run();\n\
+         \u{20}\u{20}return result.changes ?? 0;\n\
+         }}\n",
+        days = days,
+    )
+}
+
+fn render_analytics_ts(config: &crate::config::Config) -> String {
+    let providers = &config.analytics.providers;
+    let has_consent = config.capabilities.enabled.iter().any(|c| c == "consent");
+
+    let mut imports: Vec<String> = Vec::new();
+    let mut constructor_lines: Vec<String> = Vec::new();
+
+    for id in providers {
+        let class = provider_ts_class(id);
+        imports.push(format!(
+            "import {{ {class} }} from \"@fiducial/adapters/analytics\";",
+        ));
+        let p = crate::analytics::find(id);
+        let requires = p.is_some_and(|p| p.requires_consent);
+        if requires && has_consent {
+            constructor_lines.push(format!(
+                "    hasConsent(\"analytics\") ? new {class}(env) : new NoneAnalytics(env),"
+            ));
+        } else {
+            constructor_lines.push(format!("    new {class}(env),"));
+        }
+    }
+
+    let consent_import = if has_consent
+        && providers
+            .iter()
+            .any(|id| crate::analytics::find(id).is_some_and(|p| p.requires_consent))
+    {
+        "import { hasConsent } from \"../generated/consent.js\";\n"
+    } else {
+        ""
+    };
+
+    let imports_deduped: Vec<String> = {
+        let mut seen = std::collections::BTreeSet::new();
+        imports
+            .into_iter()
+            .filter(|s| seen.insert(s.clone()))
+            .collect()
+    };
+
+    let none_import = if constructor_lines
+        .iter()
+        .any(|l| l.contains("NoneAnalytics") && !l.contains("import"))
+    {
+        "import { NoneAnalytics } from \"@fiducial/adapters/analytics\";\n"
+    } else {
+        ""
+    };
+
+    format!(
+        "// generated by `fid derive` — do not edit\n\
+         // source of truth: [analytics] in fiducial.toml\n\
+         //\n\
+         // To change providers: edit [analytics] providers and re-run `fid derive`.\n\
+         // CI gate: `fid derive --check` fails if this file is stale.\n\
+         \n\
+         {imports}\n\
+         {none_import}\
+         {consent_import}\
+         import type {{ Analytics }} from \"@fiducial/adapters/analytics\";\n\
+         \n\
+         class FanOutAnalytics implements Analytics {{\n\
+         \u{20}\u{20}private readonly ps: Analytics[];\n\
+         \u{20}\u{20}constructor(ps: Analytics[]) {{ this.ps = ps; }}\n\
+         \u{20}\u{20}async pageview(ctx: Parameters<Analytics[\"pageview\"]>[0]): Promise<void> {{\n\
+         \u{20}\u{20}\u{20}\u{20}for (const p of this.ps) {{ try {{ await p.pageview(ctx); }} catch {{}} }}\n\
+         \u{20}\u{20}}}\n\
+         \u{20}\u{20}async track(event: Parameters<Analytics[\"track\"]>[0]): Promise<void> {{\n\
+         \u{20}\u{20}\u{20}\u{20}for (const p of this.ps) {{ try {{ await p.track(event); }} catch {{}} }}\n\
+         \u{20}\u{20}}}\n\
+         }}\n\
+         \n\
+         // eslint-disable-next-line @typescript-eslint/no-explicit-any\n\
+         export function createAnalytics(env?: any): Analytics {{\n\
+         \u{20}\u{20}return new FanOutAnalytics([\n\
+         {constructors}\
+         \u{20}\u{20}]);\n\
+         }}\n",
+        imports = imports_deduped.join("\n"),
+        none_import = none_import,
+        consent_import = consent_import,
+        constructors = constructor_lines.join("\n"),
+    )
+}
+
+fn provider_ts_class(id: &str) -> &'static str {
+    match id {
+        "first-party" => "FirstPartyAnalytics",
+        "cloudflare-web-analytics" => "CloudflareWebAnalytics",
+        "posthog" => "PostHogAnalytics",
+        "meta-pixel-capi" => "MetaPixelCapi",
+        _ => "NoneAnalytics",
+    }
+}
+
+// ── Built-in fid-consent executor ─────────────────────────────────────────────
+
+fn run_fid_consent(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
+    let config = Config::load(&working_dir.join(CONFIG_FILE))
+        .context("fid-consent needs [legal] in fiducial.toml")?;
+
+    if config.legal.is_empty() {
+        bail!(
+            "fid-consent: [legal] is not declared in fiducial.toml.\n\
+             The consent pipeline derives cookie category rules from [legal].\n\
+             Add the `legal` capability first (`fid add capability legal`)."
+        );
+    }
+    config.legal.validate()?;
+
+    let preticked = crate::legal::preticked_consent(working_dir);
+    if !preticked.is_empty() {
+        bail!(
+            "fid-consent: consent must start unasked:\n{}",
+            preticked.join("\n")
+        );
+    }
+
+    let content = crate::legal::render_consent_ts(&config.legal);
+
+    let out = pipeline
+        .outputs
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("fid-consent: pipeline declares no outputs"))?;
+    let abs = working_dir.join(out);
+    if let Some(parent) = abs.parent() {
+        std::fs::create_dir_all(parent).with_context(|| format!("creating parent for `{out}`"))?;
+    }
+    std::fs::write(&abs, &content).with_context(|| format!("writing {out}"))?;
     Ok(())
 }
 
@@ -3928,6 +4201,8 @@ fn run_pipeline_command(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
             "fid-adapters" => return run_fid_adapters(pipeline, working_dir),
             "fid-schema" => return run_fid_schema(pipeline, working_dir),
             "fid-legal" => return run_fid_legal(pipeline, working_dir),
+            "fid-analytics" => return run_fid_analytics(pipeline, working_dir),
+            "fid-consent" => return run_fid_consent(pipeline, working_dir),
             "fid-design" => return run_fid_design(pipeline, working_dir),
             "fid-protocol" => return run_fid_protocol(pipeline, working_dir),
             "fid-topology" => return run_fid_topology(pipeline, working_dir),
@@ -3936,7 +4211,7 @@ fn run_pipeline_command(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
             other => bail!(
                 "unknown executor `{other}` \
                  (supported: cargo-test, shell, fid-validate, fid-mesh, fid-i18n, fid-brand, \
-                 fid-adapters, fid-deploy, fid-security, fid-compose, fid-identity, fid-schema, fid-legal, fid-design, \
+                 fid-adapters, fid-deploy, fid-security, fid-compose, fid-identity, fid-schema, fid-legal, fid-analytics, fid-consent, fid-design, \
                  fid-protocol, fid-topology, fid-monitoring, fid-hardware)"
             ),
         };
