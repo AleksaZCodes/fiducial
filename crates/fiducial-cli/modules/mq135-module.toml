@@ -7,10 +7,11 @@ name   = "MQ-135 gas sensor module"
 kind   = "sensor"
 protocol = "analog"
 supply = 5.0
+draw_ma = 160       # heater: 5 V at up to about 800 mW (MQ-135 datasheet)
 source = "MQ-135 datasheet (Winsen / Hanwei) and the breakout's product page"
 
 [pins]
 VCC = { roles = ["power"] }
 GND = { roles = ["ground"] }
-AOUT = { roles = ["analog-out"] }
+AOUT = { roles = ["analog-out"], output_v = { min = 0.0, max = 5.0 } }
 DOUT = { roles = ["digital-out"] }

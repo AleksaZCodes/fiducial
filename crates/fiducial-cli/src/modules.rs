@@ -21,6 +21,7 @@ const LIBRARY: &[&str] = &[
     include_str!("../modules/capacitive-soil-v1.2.toml"),
     include_str!("../modules/contact-aux.toml"),
     include_str!("../modules/dht22-module.toml"),
+    include_str!("../modules/divider-half.toml"),
     include_str!("../modules/ds18b20-probe.toml"),
     include_str!("../modules/esp32-c6-devkitc-1.toml"),
     include_str!("../modules/esp32-s3-devkitc-1.toml"),
@@ -66,6 +67,20 @@ pub struct ModuleDef {
     /// `swd`. Only a board has one.
     #[serde(default)]
     pub connection: Option<String>,
+    /// On a board: the highest voltage its ADC measures, in volts. An analog
+    /// output above it must reach the pin through a divider part.
+    #[serde(default)]
+    pub adc_max_v: Option<f64>,
+    /// On a board: the most current one GPIO may source, in milliamps. A
+    /// `switched-supply` wire is checked against it.
+    #[serde(default)]
+    pub gpio_max_ma: Option<f64>,
+    /// The current the module draws from its supply pin, in milliamps.
+    #[serde(default)]
+    pub draw_ma: Option<f64>,
+    /// On a `kind = "divider"` part: output over input, between 0 and 1.
+    #[serde(default)]
+    pub ratio: Option<f64>,
     /// Numbers a product chooses per instance (`[[module]] parameters`), such
     /// as how many electrodes a level probe has. A pin whose name holds `{n}`
     /// is repeated once for each value from 1 to the parameter named by its
@@ -73,6 +88,13 @@ pub struct ModuleDef {
     #[serde(default)]
     pub parameters: BTreeMap<String, Parameter>,
     pub pins: BTreeMap<String, PinDef>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoltRange {
+    pub min: f64,
+    pub max: f64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -105,6 +127,10 @@ pub struct PinDef {
     /// topology, so the library only states the fact.
     #[serde(default)]
     pub blocked_by: Option<String>,
+    /// On an analog output pin: the voltage range it can reach, with the
+    /// module at its declared supply.
+    #[serde(default)]
+    pub output_v: Option<VoltRange>,
     /// Name of a module parameter: this pin is repeated that many times, and
     /// its name holds `{n}`.
     #[serde(default)]
@@ -272,6 +298,16 @@ pub fn validate(
     }
 
     for (id, d) in &defs {
+        for (name, p) in &d.pins {
+            if let Some(v) = p.output_v {
+                if v.min > v.max || v.min < 0.0 {
+                    out.push(at(format!(
+                        "module `{id}`: pin `{name}` output_v {} to {} V is not a range from 0 V up",
+                        v.min, v.max
+                    )));
+                }
+            }
+        }
         if d.kind != "mcu" && (d.target.is_some() || d.connection.is_some()) {
             out.push(at(format!(
                 "module `{id}`: `target` and `connection` belong to a board (`kind = \"mcu\"`), and {} is a {}",
@@ -348,9 +384,9 @@ pub fn validate(
         let Some(usage) = w.usage.as_deref() else {
             continue;
         };
-        if !["analog-in", "output", "contact"].contains(&usage) {
+        if !["analog-in", "output", "contact", "switched-supply"].contains(&usage) {
             out.push(at(format!(
-                "wire `{}`: use = \"{usage}\" is not analog-in, output or contact",
+                "wire `{}`: use = \"{usage}\" is not analog-in, output, contact or switched-supply",
                 w.net
             )));
             continue;
@@ -382,7 +418,21 @@ pub fn validate(
                 }
             }
         }
-        if usage == "output" {
+        if usage == "analog-in" {
+            out.extend(
+                adc_range_problems(h, &defs, mcu, w, pin)
+                    .into_iter()
+                    .map(&at),
+            );
+        }
+        if usage == "switched-supply" {
+            out.extend(
+                switched_supply_problems(&defs, mcu, w, pin)
+                    .into_iter()
+                    .map(&at),
+            );
+        }
+        if usage == "output" || usage == "switched-supply" {
             if let Some(r) = roles.iter().find(|r| *r == "strapping" || *r == "usb") {
                 out.push(at(format!(
                     "wire `{}`: an output on {} pin {pin}, a {r} pin, changes how the chip boots or \
@@ -507,6 +557,132 @@ pub fn validate(
                 c.ceiling_rsd
             )));
         }
+    }
+    out
+}
+
+/// The highest voltage the analog sources on `net` can put on it, taking
+/// dividers into account. `None` when nothing on the net declares one.
+fn net_max_v(
+    h: &Hardware,
+    defs: &BTreeMap<&str, ModuleDef>,
+    net: &str,
+    depth: u32,
+) -> Option<(f64, String)> {
+    let w = h.wire.iter().find(|w| w.net == net)?;
+    let mut best: Option<(f64, String)> = None;
+    for e in &w.ends {
+        let Some((mid, pin)) = e.split_once('.') else {
+            continue;
+        };
+        let Some(d) = defs.get(mid) else { continue };
+        let Some(p) = d.pins.get(pin) else { continue };
+        let found = if let Some(v) = p.output_v {
+            Some((v.max, e.clone()))
+        } else if d.kind == "divider" && p.roles.iter().any(|r| r == "divider-out") && depth < 4 {
+            let input = d
+                .pins
+                .iter()
+                .find(|(_, q)| q.roles.iter().any(|r| r == "divider-in"))
+                .map(|(n, _)| format!("{mid}.{n}"));
+            input.and_then(|i| {
+                let upstream = h.wire.iter().find(|x| x.ends.contains(&i))?;
+                let (v, from) = net_max_v(h, defs, &upstream.net, depth + 1)?;
+                Some((v * d.ratio?, from))
+            })
+        } else {
+            None
+        };
+        if let Some((v, from)) = found {
+            if best.as_ref().is_none_or(|(b, _)| v > *b) {
+                best = Some((v, from));
+            }
+        }
+    }
+    best
+}
+
+/// An analog input must not see more than the board's ADC measures. Runs when
+/// both facts are declared, so a board or sensor without them is unchecked.
+fn adc_range_problems(
+    h: &Hardware,
+    defs: &BTreeMap<&str, ModuleDef>,
+    mcu: &ModuleDef,
+    w: &Wire,
+    pin: &str,
+) -> Vec<String> {
+    let Some(limit) = mcu.adc_max_v else {
+        return vec![];
+    };
+    let Some((v, from)) = net_max_v(h, defs, &w.net, 0) else {
+        return vec![];
+    };
+    if v > limit + 1e-9 {
+        return vec![format!(
+            "wire `{}`: {from} reaches up to {v:.2} V, and {} pin {pin} measures up to {limit:.2} V — \
+             pass it through a divider part (a `kind = \"divider\"` module between them)",
+            w.net, mcu.name
+        )];
+    }
+    vec![]
+}
+
+/// A GPIO that powers modules must be able to source what they draw.
+fn switched_supply_problems(
+    defs: &BTreeMap<&str, ModuleDef>,
+    mcu: &ModuleDef,
+    w: &Wire,
+    pin: &str,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(limit) = mcu.gpio_max_ma else {
+        return vec![format!(
+            "wire `{}`: {} declares no `gpio_max_ma`, so a GPIO cannot be shown able to power a module",
+            w.net, mcu.name
+        )];
+    };
+    let mut total = 0.0;
+    let mut loads = 0;
+    for e in &w.ends {
+        let Some((mid, mpin)) = e.split_once('.') else {
+            continue;
+        };
+        let Some(d) = defs.get(mid) else { continue };
+        if d.kind == "mcu" {
+            continue;
+        }
+        let power = d
+            .pins
+            .get(mpin)
+            .is_some_and(|p| p.roles.iter().any(|r| r == "power"));
+        if !power {
+            out.push(format!(
+                "wire `{}`: {e} is not a power pin, and a switched supply powers a module",
+                w.net
+            ));
+            continue;
+        }
+        loads += 1;
+        match d.draw_ma {
+            Some(ma) => total += ma,
+            None => out.push(format!(
+                "wire `{}`: {} declares no `draw_ma`, so the GPIO cannot be shown able to power it",
+                w.net, d.name
+            )),
+        }
+    }
+    if loads == 0 {
+        out.push(format!(
+            "wire `{}` powers no module from {} pin {pin}",
+            w.net, mcu.name
+        ));
+    }
+    if total > limit {
+        out.push(format!(
+            "wire `{}`: the modules draw {total:.0} mA and {} pin {pin} sources at most {limit:.0} mA — \
+             power them from a rail through a switch (a relay or transistor) instead",
+            w.net, mcu.name
+        ));
     }
     out
 }
@@ -1252,5 +1428,82 @@ ends = ["mcu.GPIO18", "relays.IN1"]
             out.contains("carrier-pigeon") && out.contains("native-usb"),
             "{out}"
         );
+    }
+
+    const MQ: &str = "[[module]]\nid = \"mq\"\npart = \"mq135-module\"\n";
+    const DIV: &str = "[[module]]\nid = \"div\"\npart = \"divider-half\"\n";
+
+    #[test]
+    fn a_five_volt_analog_output_straight_to_an_adc_pin_is_refused() {
+        let wires = format!(
+            "{MQ}[[wire]]\nnet = \"GAS\"\nuse = \"analog-in\"\nends = [\"mcu.GPIO4\", \"mq.AOUT\"]\n"
+        );
+        let out = s3(&wires, "", false);
+        assert!(
+            out.contains("5.00 V") && out.contains("3.30 V") && out.contains("divider"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn a_divider_part_brings_it_into_range_and_a_wrong_one_does_not() {
+        let through = format!(
+            "{MQ}{DIV}[[wire]]\nnet = \"RAW\"\nends = [\"mq.AOUT\", \"div.IN\"]\n\
+             [[wire]]\nnet = \"GAS\"\nuse = \"analog-in\"\nends = [\"mcu.GPIO4\", \"div.OUT\"]\n"
+        );
+        assert!(
+            s3(&through, "", false).is_empty(),
+            "{}",
+            s3(&through, "", false)
+        );
+        // 3.0 V sensor straight in is within 3.1 V.
+        let soil = "[[module]]\nid = \"soil\"\npart = \"capacitive-soil-v1.2\"\n\
+                    [[wire]]\nnet = \"S\"\nuse = \"analog-in\"\nends = [\"mcu.GPIO4\", \"soil.AOUT\"]\n";
+        assert!(s3(soil, "", false).is_empty());
+    }
+
+    #[test]
+    fn a_gpio_may_power_a_module_it_can_source_and_no_more() {
+        let soil = |pin: &str| {
+            format!(
+                "[[module]]\nid = \"sp\"\npart = \"soil-probe-resistive\"\n\
+                 [[wire]]\nnet = \"SW\"\nuse = \"switched-supply\"\nends = [\"mcu.{pin}\", \"sp.VCC\"]\n"
+            )
+        };
+        assert!(s3(&soil("GPIO5"), "", false).is_empty(), "35 mA of 40 mA");
+        let strap = s3(&soil("GPIO0"), "", false);
+        assert!(strap.contains("strapping"), "{strap}");
+
+        let heater = format!(
+            "{MQ}[[wire]]\nnet = \"SW\"\nuse = \"switched-supply\"\nends = [\"mcu.GPIO5\", \"mq.VCC\"]\n"
+        );
+        let out = s3(&heater, "", false);
+        assert!(out.contains("160 mA") && out.contains("40 mA"), "{out}");
+
+        let two = format!(
+            "{}[[module]]\nid = \"sp2\"\npart = \"soil-probe-resistive\"\n\
+             [[wire]]\nnet = \"SW\"\nuse = \"switched-supply\"\nends = [\"mcu.GPIO5\", \"sp.VCC\", \"sp2.VCC\"]\n",
+            "[[module]]\nid = \"sp\"\npart = \"soil-probe-resistive\"\n"
+        );
+        assert!(
+            s3(&two, "", false).contains("70 mA"),
+            "loads on one GPIO add up"
+        );
+    }
+
+    #[test]
+    fn a_switched_supply_needs_the_current_to_be_declared() {
+        let wires = format!(
+            "{LDR}[[wire]]\nnet = \"SW\"\nuse = \"switched-supply\"\nends = [\"mcu.GPIO5\", \"ldr.VCC\"]\n"
+        );
+        let out = s3(&wires, "", false);
+        assert!(out.contains("draw_ma"), "{out}");
+        // A board that declares no pin limit cannot power anything this way.
+        let c6 = check(
+            "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n[[module]]\nid = \"mcu\"\npart = \"esp32-c6-devkitc-1\"\n\
+             [[module]]\nid = \"sp\"\npart = \"soil-probe-resistive\"\n\
+             [[wire]]\nnet = \"SW\"\nuse = \"switched-supply\"\nends = [\"mcu.GPIO5\", \"sp.VCC\"]\n",
+        );
+        assert!(c6.contains("gpio_max_ma"), "{c6}");
     }
 }

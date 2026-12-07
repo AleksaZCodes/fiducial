@@ -103,6 +103,15 @@ An entry's optional fields:
 - a pin's `blocked_by = "wifi"` — the pin (an ADC2 pin on the ESP32-S3) stops
   working while that radio is on. An `analog-in` wire on it is refused when the
   node has a bus ending at `<node>.wifi`.
+- an analog output pin's `output_v = { min, max }` (at the module's declared
+  supply), and on a board `adc_max_v`: an `analog-in` wire whose source can
+  exceed it is refused unless a `kind = "divider"` module sits between them
+  (`IN` → source, `OUT` → the pin; its `ratio` scales the source). A board or
+  sensor that declares neither is unchecked.
+- `use = "switched-supply"` on a wire from a GPIO to modules' power pins: the
+  modules' `draw_ma` (summed) must fit the board's `gpio_max_ma`, and the pin
+  is held to the same rules as an `output`. A board with no `gpio_max_ma`, or a
+  module with no `draw_ma`, is refused rather than assumed.
 - `[parameters]` and a pin `repeat` — a pin named `LEVEL{n}` with
   `repeat = "electrodes"` becomes `LEVEL1…LEVELN`, with N from the instance's
   `parameters = { electrodes = 5 }` or the default, and a value outside

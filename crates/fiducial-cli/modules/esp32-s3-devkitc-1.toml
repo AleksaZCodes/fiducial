@@ -12,6 +12,8 @@ kind   = "mcu"
 supply = 3.3
 target = "esp32s3"
 connection = "native-usb"
+adc_max_v = 3.3     # an analog pin takes at most the 3.3 V supply; the ADC saturates a little lower at its top attenuation
+gpio_max_ma = 40    # GPIO source current, per the ESP32-S3 datasheet DC characteristics
 source = "ESP32-S3 Series Datasheet (Espressif), pin overview and strapping pins; ESP32-S3-DevKitC-1 user guide"
 
 [pins]

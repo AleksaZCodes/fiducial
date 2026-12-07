@@ -11,4 +11,4 @@ price  = { rsd = 200, vendor = "Kalem", checked = "2026-11-01" }
 [pins]
 VCC = { roles = ["power"] }
 GND = { roles = ["ground"] }
-AOUT = { roles = ["analog-out"] }
+AOUT = { roles = ["analog-out"], output_v = { min = 0.0, max = 3.0 } }
