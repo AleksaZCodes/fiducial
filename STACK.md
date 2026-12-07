@@ -117,6 +117,7 @@ Every row carries a status, and the statuses are honest:
 | LoRa | **`lora-rs`** — `lora-phy`, `lora-modulation`, `lorawan-encoding`, `lorawan-device` | Decided |
 | IP networking | **`embassy-net`** (smoltcp) | Decided |
 | Local time on a node with no network | **`chrono-tz`** (the IANA database, compiled in) at derive time → `timezones.{rs,h,json}`, the UTC offset at every change; firmware needs no rule parser | Decided — built |
+| What a firmware program asks of its node | **`embedded-hal` 1.0, `embedded-hal-async` 1.0, `embedded-io-async` 0.7** behind the `fiducial-board::Board` trait: the pins, buses and delay are those crates' traits, so a driver written for them works unchanged and `fiducial-board` wraps nothing a trait already covers | Decided — built |
 | Custom link/network layer | **`fiducial-protocol`** — framing (`MAGIC · LEN16 · payload · CRC-32`), above the link | Decided |
 | IoT transport | **MQTT 3.1.1 over TLS**, broker **Mosquitto**; per-device credentials, ACL derived from `can()` | Decided |
 | Fieldbus to vendor sensors | **Modbus RTU over RS-485** — `fiducial-protocol::modbus`, tested over a virtual serial port | Decided — built |

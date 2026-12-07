@@ -37,6 +37,9 @@ pub struct Target {
     pub arch: String,
     pub source: String,
     pub toolchain: Toolchain,
+    /// Per runtime, the crates that talk to this chip.
+    #[serde(default)]
+    pub hal: BTreeMap<String, Hal>,
     pub memory: Memory,
     pub facts: Facts,
 }
@@ -54,6 +57,12 @@ pub struct Toolchain {
     pub build_std: Vec<String>,
     #[serde(default)]
     pub components: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hal {
+    pub crates: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -160,6 +169,17 @@ impl Target {
         {
             out.push("toolchain.components holds an empty name".into());
         }
+        for (rt, h) in &self.hal {
+            if h.crates.is_empty()
+                || h.crates
+                    .iter()
+                    .any(|c| c.trim().is_empty() || c.contains(char::is_whitespace))
+            {
+                out.push(format!(
+                    "hal.{rt}.crates holds an empty or malformed crate name"
+                ));
+            }
+        }
         if self.memory.ram_kib == 0 {
             out.push("memory.ram_kib is 0".into());
         }
@@ -184,6 +204,14 @@ impl Target {
 pub fn radio_names(lib: &BTreeMap<String, Target>) -> BTreeSet<&str> {
     lib.values()
         .flat_map(|t| t.facts.radios.iter().map(String::as_str))
+        .collect()
+}
+
+/// Every crate any target in the library lists as talking to a chip.
+pub fn chip_crates(lib: &BTreeMap<String, Target>) -> BTreeSet<&str> {
+    lib.values()
+        .flat_map(|t| t.hal.values())
+        .flat_map(|h| h.crates.iter().map(String::as_str))
         .collect()
 }
 

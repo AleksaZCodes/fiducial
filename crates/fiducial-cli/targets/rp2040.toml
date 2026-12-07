@@ -13,6 +13,11 @@ installer  = "rustup"
 build_std  = []
 components = ["rust-src", "rustfmt", "clippy"]
 
+# The crates that talk to this chip. A firmware program never depends on or
+# names one (`no-chip-in-program`); the derived runner does.
+[hal.embassy]
+crates = ["embassy-rp", "cortex-m", "cortex-m-rt", "panic-probe", "defmt-rtt"]
+
 [memory]
 ram_kib = 264
 

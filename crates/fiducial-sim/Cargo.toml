@@ -19,8 +19,14 @@ name = "fiducial_sim"
 default  = ["std", "parallel"]
 std      = []
 parallel = ["dep:rayon"]
+# A simulated `fiducial_board::Board`, so a firmware program runs on the host.
+board    = ["dep:fiducial-board", "dep:embedded-hal", "dep:embedded-hal-async", "dep:embedded-io-async"]
 
 [dependencies]
+fiducial-board     = { workspace = true, optional = true }
+embedded-hal       = { workspace = true, optional = true }
+embedded-hal-async = { workspace = true, optional = true }
+embedded-io-async  = { workspace = true, optional = true }
 # rayon is optional — WASM uses the single-threaded path
 rayon = { workspace = true, optional = true }
 

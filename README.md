@@ -233,6 +233,7 @@ product actually needs.
 | `eda` | declares `board/board.interface.json`; 2 pipeline(s); 1 template file(s) | `fid add capability eda` |
 | `firmware-esp32c6` | 9 template file(s); guard rules | `fid add capability firmware-esp32c6` |
 | `firmware-esp32c6-idf` | 8 template file(s); guard rules | `fid add capability firmware-esp32c6-idf` |
+| `firmware-programs` | 2 template file(s); guard rules | `fid add capability firmware-programs` |
 | `firmware-rp2040` | 11 template file(s); guard rules | `fid add capability firmware-rp2040` |
 | `firmware-stm32` | 10 template file(s); guard rules | `fid add capability firmware-stm32` |
 | `hardware` | declares `hardware/outline.svg`, `hardware/product.toml`; 1 pipeline(s); 12 template file(s) | `fid add capability hardware` |
@@ -514,9 +515,10 @@ this repository builds:
 <!-- fid:begin layout -->
 ```
 fiducial/
-├── crates/               17 members
+├── crates/               18 members
 │   ├── fiducial                 Declare each fact once. Derive every artifact from it.
 │   ├── fiducial-adapters        Cross-platform adapter contracts for Fiducial — database, s…
+│   ├── fiducial-board           no_std Board trait: what a topology node has, by name, so a…
 │   ├── fiducial-cli             fid — the Fiducial platform CLI
 │   ├── fiducial-core            no_std spine: IDs, time primitives, validation, state machi…
 │   ├── fiducial-declare         The one-way gate between a private document workbench and p…

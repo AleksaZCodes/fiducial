@@ -47,3 +47,7 @@ pub use thermal::{ThermalModel, ThermalSnapshot};
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 pub struct ReadmeDoctests;
+
+/// A simulated board for firmware programs. Needs the `board` feature.
+#[cfg(feature = "board")]
+pub mod board;

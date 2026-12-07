@@ -192,7 +192,7 @@ Read before building, as the step required.
 | Part | Content | Release |
 |---|---|---|
 | A | Target rows as data (`targets/*.toml`, product override in `firmware/targets/`), boards naming target and connection, the checks that read them | 0.53.0 |
-| B | `fiducial-board` trait crate, its `fiducial-sim` implementation, the program layout, `no-chip-in-program`, `fid test firmware` | |
+| B | `fiducial-board` trait crate, its `fiducial-sim` implementation, the program layout, `no-chip-in-program`, `fid test firmware` | 0.54.0 |
 | C | Derived build units and runners by toolchain group, the CI matrix, `fid build`, `fid doctor` | |
 | D | `fid flash`, `fid monitor`, `fid provision` with the target's flasher and the board's connection | |
 | E | Runtimes `embassy` and `esp-idf` as capabilities with target predicates; `fid add firmware <runtime|target>` | |
@@ -213,3 +213,26 @@ interface that is a radio some target carries (`wifi`, `ble`, `ieee802154`) on
 a node whose target has none; a board connected by `native-usb` whose target has
 no native USB. ADC input limit and GPIO current come from the target row unless
 the board declares its own.
+
+## Shipped in part B
+
+`fiducial-board` (`no_std`), the `Board` trait in `fiducial-sim`'s `SimBoard`,
+capability `firmware-programs`, `no-chip-in-program` and `fid test firmware`.
+
+Two departures from the text above, decided while building:
+
+- **Time comes from the board.** A program waits with `board.delay()`
+  (`embedded_hal_async::delay::DelayNs`) instead of depending on
+  `embassy-time`. On a chip the runner's delay is the runtime's timer; on the
+  host it advances a simulated clock, so a test never sleeps and `run` can be
+  driven for a fixed number of polls. The program depends on one fewer crate.
+- **The network stack is not in the trait yet.** `embassy-net` and std sockets
+  are runtime-specific; the trait gains it with the runtimes (part E), and until
+  then a node that needs a socket uses the runtime's own types.
+
+`no-chip-in-program` has no list of chips. The crates it refuses are the ones
+every target row lists under `[hal.<runtime>]`, and the features it refuses are
+the target ids and families, so adding a row extends the rule.
+
+Host tests prove a program's logic, not its timing; `fid flash` and `fid
+monitor` on a real node (part D) are the next gate.

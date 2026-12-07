@@ -1,0 +1,2 @@
+description = "Firmware programs: target-independent code that takes a Board, tested on the host"
+guard_rules = ["no-chip-in-program"]

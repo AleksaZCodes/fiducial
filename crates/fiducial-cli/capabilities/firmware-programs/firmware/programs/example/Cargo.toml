@@ -1,0 +1,17 @@
+[package]
+name        = "program-example"
+description = "A firmware program for {{name}}: it asks the Board, never a chip."
+version     = "0.1.0"
+edition     = "2021"
+publish     = false
+
+# A program is its own package, so `fid test firmware` can run it on the host
+# and the derived runners can depend on it by path.
+[workspace]
+
+[dependencies]
+fiducial-board = "{{version}}"
+
+[dev-dependencies]
+# The simulated Board: the same program, on the host, with scripted inputs.
+fiducial-sim = { version = "{{version}}", default-features = false, features = ["std", "board"] }
