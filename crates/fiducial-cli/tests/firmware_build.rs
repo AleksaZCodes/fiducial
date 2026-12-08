@@ -143,6 +143,15 @@ fn the_sample_program_compiles_for_a_chip_target() {
     let rlib =
         ws.join("target/thumbv6m-none-eabi/release/libexample_rp2040_raspberry_pi_pico.rlib");
     assert!(rlib.exists(), "no {}", rlib.display());
+
+    // A second build keeps the compiled output: only sources are rewritten.
+    std::fs::write(ws.join("target/marker"), "kept").unwrap();
+    let again = run(&root, &["build", "a"]);
+    assert!(again.status.success(), "{}", text(&again));
+    assert!(
+        ws.join("target/marker").exists(),
+        "the build cache was wiped"
+    );
     let runner =
         std::fs::read_to_string(ws.join("example-rp2040-raspberry-pi-pico/src/lib.rs")).unwrap();
     assert!(runner.contains("pub use program_example::run;"), "{runner}");

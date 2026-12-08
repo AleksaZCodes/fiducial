@@ -230,17 +230,32 @@ pub fn program_package(root: &Path, program: &str) -> Result<String> {
         .with_context(|| format!("{} has no [package] name", path.display()))
 }
 
-/// Write every group's workspace. Returns the groups written.
+/// Write every group's workspace.
 pub fn write(root: &Path, groups: &[Group]) -> Result<()> {
     let base = root.join(BUILD_DIR);
-    if base.exists() {
-        std::fs::remove_dir_all(&base)?;
-    }
     std::fs::create_dir_all(&base)?;
+    // Sources are rewritten, but a group's `target/` and `Cargo.lock` stay, so a
+    // second build does not compile everything again. Only what the topology no
+    // longer asks for is removed.
+    let groups_now: BTreeSet<&str> = groups.iter().map(|g| g.name.as_str()).collect();
+    for e in std::fs::read_dir(&base)?.flatten() {
+        let keep = e.file_name().to_string_lossy().starts_with('.')
+            || groups_now.contains(e.file_name().to_string_lossy().as_ref());
+        if !keep && e.path().is_dir() {
+            std::fs::remove_dir_all(e.path())?;
+        }
+    }
     std::fs::write(base.join(".gitignore"), "*\n")?;
     for g in groups {
         let dir = base.join(&g.name);
         std::fs::create_dir_all(&dir)?;
+        let units_now: BTreeSet<&str> = g.units.iter().map(|u| u.name.as_str()).collect();
+        for e in std::fs::read_dir(&dir)?.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if e.path().is_dir() && name != "target" && !units_now.contains(name.as_str()) {
+                std::fs::remove_dir_all(e.path())?;
+            }
+        }
         std::fs::write(dir.join("rust-toolchain.toml"), render_toolchain(g))?;
         std::fs::write(dir.join("Cargo.toml"), render_workspace(g))?;
         for u in &g.units {
