@@ -18,7 +18,7 @@ async fn main(_spawner: Spawner) {
     let p = esp_hal::init(esp_hal::Config::default());
     let timg0 = TimerGroup::new(p.TIMG0);
     @@START@@
-    let board = board::EspBoard::new(p.FLASH);
+    let board = board::EspBoard::new(p.FLASH, p.ADC1);
     let _ = @@PACKAGE@@::run(board).await;
     // A program that returns has nothing left to do; do not restart it in a loop.
     loop {

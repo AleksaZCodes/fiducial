@@ -404,7 +404,61 @@ pub fn render_runner_main(r: &Runner) -> Option<(String, String)> {
         .replace("@@BOARD@@", &r.unit.board)
         .replace("@@PACKAGE@@", &r.package.replace('-', "_"))
         .replace("@@START@@", &hal.start);
-    Some((main, b.board.to_string()))
+    let board = b
+        .board
+        .replace("// @@ADC@@", &render_adc(&r.unit.nets, &hal.adc1));
+    Some((main, board))
+}
+
+/// The analog inputs of a unit on the chip's first ADC: a typed pin for each net
+/// (the HAL types a pin by its number), the enum that holds them, and the function
+/// that enables them on one ADC with the chip's calibration curve.
+fn render_adc(nets: &[Net], adc1: &[u8]) -> String {
+    let chans: Vec<(&str, u8)> = nets
+        .iter()
+        .filter(|n| n.usage == "analog-in")
+        .filter_map(|n| {
+            n.gpio
+                .filter(|g| adc1.contains(g))
+                .map(|g| (n.name.as_str(), g))
+        })
+        .collect();
+    let mut s = String::new();
+    s.push_str("type Cal = AdcCalCurve<ADC1<'static>>;\n\npub enum Channel {\n");
+    for (_, g) in &chans {
+        s.push_str(&format!(
+            "    G{g}(AdcPin<GPIO{g}<'static>, ADC1<'static>, Cal>),\n"
+        ));
+    }
+    s.push_str("}\n\nimpl Channel {\n");
+    s.push_str("    async fn read(&mut self, adc: &mut AdcDriver) -> u16 {\n");
+    if chans.is_empty() {
+        s.push_str("        let _ = adc;\n        match *self {}\n");
+    } else {
+        s.push_str("        match self {\n");
+        for (_, g) in &chans {
+            s.push_str(&format!(
+                "            Channel::G{g}(p) => adc.read_oneshot(p).await,\n"
+            ));
+        }
+        s.push_str("        }\n");
+    }
+    s.push_str("    }\n}\n\n");
+    s.push_str(&format!("pub const CHANNELS: usize = {};\n\n", chans.len()));
+    s.push_str("#[allow(unused_variables, unused_mut)]\nfn build_adc(\n    adc1: ADC1<'static>,\n) -> (Option<AdcDriver>, [Option<(&'static str, Channel)>; CHANNELS]) {\n");
+    if chans.is_empty() {
+        s.push_str("    (None, [])\n}\n");
+    } else {
+        s.push_str("    let mut config = AdcConfig::new();\n    let channels = [\n");
+        for (name, g) in &chans {
+            // SAFETY: each net names one pin of the board's table, used once.
+            s.push_str(&format!(
+                "        // SAFETY: the board's table uses this pin once.\n        Some((\"{name}\", Channel::G{g}(config.enable_pin_with_cal::<_, Cal>(\n            unsafe {{ GPIO{g}::steal() }},\n            Attenuation::_11dB,\n        )))),\n"
+            ));
+        }
+        s.push_str("    ];\n    (Some(Adc::new(adc1, config).into_async()), channels)\n}\n");
+    }
+    s
 }
 
 /// The feature names a program's `Cargo.toml` declares, but for `default`.

@@ -196,7 +196,8 @@ Read before building, as the step required.
 | C | Derived build units and runners by toolchain group, the CI matrix, `fid build`, `fid doctor` | 0.55.0 |
 | D | `fid flash`, `fid monitor`, `fid provision` with the target's flasher and the board's connection | 0.56.0 |
 | E1 | Runtimes as data; the `embassy` bring-up for the ESP32 family (digital I/O, delay, clock, reset reason, facts, identity), linked binaries, `--features`, the size check, the Xtensa CI job | 0.61.0 |
-| E | Analog, serial, I²C and storage on the ESP32 family; the RP2040 and STM32 bring-ups; the `esp-idf` runtime; the network stack; `fid add firmware <runtime>`; the derived CI workflow | |
+| E2 | Analog inputs on the ESP32 family: `adc1` in the target row, a generated typed channel per analog net, calibrated millivolts | 0.62.0 |
+| E | Serial, I²C and storage on the ESP32 family; the RP2040 and STM32 bring-ups; the `esp-idf` runtime; the network stack; `fid add firmware <runtime>`; the derived CI workflow | |
 
 ## Shipped in part A
 
@@ -315,9 +316,8 @@ Departures and limits:
   `[[wire]]` with a `use` and an end on the controller; its pin is the module
   library's label, resolved to the part's own GPIO number. Two nodes of one
   program on one board must wire the same nets to share a unit.
-- **Only digital I/O is real.** Analog (the ADC channel types are per chip),
-  serial, I²C and storage return `NotDeclared` or fail with `Medium`; they are
-  the next piece of E, not a hidden gap.
+- **Digital I/O and, from E2, analog are real.** Serial, I²C and storage return
+  `NotDeclared` or fail with `Medium`; they are the next piece of E, not a hidden gap.
 - **The size check uses loadable segments.** The ELF's `PT_LOAD` bytes are a
   lower bound of the flashed image; the limit is the row's `image_kib`, else the
   start of the config region.
@@ -331,3 +331,21 @@ Departures and limits:
   (`fid build` and `fid flash`).
 - The `esp-idf` runtime is declared and builds the program as a library; its
   bring-up needs ESP-IDF and a pinned nightly that nothing here has run.
+
+## Shipped in part E2
+
+An analog net on the first ADC is real on the ESP32 family. The HAL types a pin
+by its number, so the runner's `board.rs` is generated from the unit's nets: an
+enum with one typed `AdcPin` per analog net, enabled once with the chip's
+calibration curve (`AdcCalCurve`, 11 dB) on one async `Adc` that every analog
+input shares through a mutex. `adc1` in the target row lists the GPIOs of the
+first ADC (C6: 0–6, S3: 1–10); the second ADC cannot be read with Wi-Fi on, so an
+analog net there is not built and asking for it is `NotDeclared`. A net is
+handed out once. The async driver is `!Send` because its interrupt is bound to
+the core that made it; the runtime's executor runs programs on that core only,
+which the `Shared` wrapper states.
+
+- **Verified here:** the C6 unit with an analog net derives and links
+  (`tests/firmware_build.rs`). **Not verified:** the readings (no board), the S3
+  (Xtensa CI job), and that 11 dB suits every sensor: a program that needs a
+  different attenuation needs a declaration for it, which does not exist yet.
