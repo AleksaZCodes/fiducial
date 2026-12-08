@@ -1,0 +1,2 @@
+description = "axum API: a Rust service for the self-hosted target, with /healthz, the adapters wired from the environment compose derives, and a Dockerfile"
+guard_rules = []

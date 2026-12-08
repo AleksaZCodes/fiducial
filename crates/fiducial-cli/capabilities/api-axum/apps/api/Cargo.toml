@@ -1,0 +1,29 @@
+[package]
+name        = "{{name}}-api"
+description = "The Rust service of {{name}}."
+version     = "0.1.0"
+edition     = "2021"
+publish     = false
+
+# A standalone package: the container builds it on its own, and it never joins a
+# firmware workspace.
+[workspace]
+
+[[bin]]
+name = "app"
+path = "src/main.rs"
+
+[features]
+# Which self-hosted adapters are compiled in. `[adapters]` chooses which one runs;
+# turning a feature off while it is selected is a startup error that names it.
+default = ["sqlite", "ollama"]
+sqlite  = ["fiducial-adapters/sqlite"]
+ollama  = ["fiducial-adapters/ollama"]
+
+[dependencies]
+axum              = "0.8"
+tokio             = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+fiducial-adapters = { version = "{{version}}", default-features = false }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

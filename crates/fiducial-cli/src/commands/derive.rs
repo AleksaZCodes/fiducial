@@ -2078,6 +2078,13 @@ fn unit_deploy(config: &Config, space: &crate::address::Space, unit: &str) -> Re
     if unit == "web" {
         with_analytics(config, &mut d);
     }
+    if u.framework == "axum" {
+        bail!(
+            "unit `{unit}` is framework = \"axum\" and cannot deploy with [adapters] deploy = \
+             \"cloudflare\": a Rust service runs in a container, and a Worker is not one. \
+             Select deploy = \"compose\", or use framework = \"hono\" for this unit."
+        );
+    }
     d.shape = crate::apps::shape_of(&u.framework).to_string();
     let shape = d.resolve_shape()?;
     let name = if !own.name.is_empty() {

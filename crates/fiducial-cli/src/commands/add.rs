@@ -525,6 +525,7 @@ fn add_app(target: &str, icons: Option<&str>) -> Result<()> {
         "router" => "web-router",
         "start" => "web-start",
         "api" => "api-hono",
+        "axum" => "api-axum",
         "tauri" => "tauri",
         "worker" => "worker-cloudflare",
         "mobile" => {
@@ -537,7 +538,7 @@ fn add_app(target: &str, icons: Option<&str>) -> Result<()> {
         }
         other => bail!(
             "unknown app target `{other}`.\n\
-             Supported: next, svelte, astro, router, start, api, tauri, worker, mobile.\n\
+             Supported: next, svelte, astro, router, start, api, axum, tauri, worker, mobile.\n\
              Run `fid add app --help` for details."
         ),
     };
@@ -552,6 +553,7 @@ fn web_kind(target: &str) -> Option<(&'static str, &'static str)> {
         "astro" => ("web-astro", "astro"),
         "router" => ("web-router", "react-router"),
         "start" => ("web-start", "tanstack-start"),
+        "axum" => ("api-axum", "axum"),
         _ => return None,
     })
 }
@@ -564,13 +566,13 @@ fn add_named_app(target: &str, name: &str, icons: bool) -> Result<()> {
     }
     let Some((cap_id, framework)) = web_kind(target) else {
         bail!(
-            "--name adds another web app; `{target}` is not one. Web kinds: next, svelte, astro, router, start."
+            "--name adds another app; `{target}` is not one. Kinds: next, svelte, astro, router, start, axum."
         );
     };
     let cwd = env::current_dir().context("getting current directory")?;
     let root = Config::find_root(&cwd)?;
     let cfg = Config::load(&root.join(CONFIG_FILE))?;
-    if !root.join("apps/web").exists() {
+    if !crate::apps::is_backend(framework) && !root.join("apps/web").exists() {
         bail!(
             "a named app sits beside the product's first web app, and there is none yet. \
              Run `fid add app {target}` first; it becomes apps/web/."

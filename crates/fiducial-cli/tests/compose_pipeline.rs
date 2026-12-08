@@ -160,3 +160,66 @@ fn a_public_certificate_for_a_lan_name_is_refused() {
         text(&out)
     );
 }
+
+#[test]
+fn an_axum_app_is_a_service_unit_on_compose_and_refused_on_cloudflare() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert!(run(tmp.path(), &["new", "shop"]).status.success());
+    let root = tmp.path().join("shop");
+    let out = run(&root, &["add", "app", "axum", "--name", "server"]);
+    assert!(out.status.success(), "{}", text(&out));
+    for f in [
+        "apps/server/Cargo.toml",
+        "apps/server/Dockerfile",
+        "apps/server/src/main.rs",
+        "apps/server/src/adapters.rs",
+        "apps/server/.dockerignore",
+    ] {
+        assert!(root.join(f).exists(), "{f} was not written");
+    }
+    let toml = std::fs::read_to_string(root.join("fiducial.toml")).unwrap();
+    assert!(
+        toml.contains("[apps.server]\nframework = \"axum\""),
+        "{toml}"
+    );
+
+    // A Rust service has no Worker form.
+    let mut cfg = toml.clone();
+    cfg.push_str(
+        "\n[adapters]\ndeploy = \"cloudflare\"\n\n[hosts]\nmain = \"shop.example.com\"\n\n\
+         [[mounts]]\nhost = \"main\"\npath = \"/\"\napp = \"server\"\n",
+    );
+    std::fs::write(root.join("fiducial.toml"), &cfg).unwrap();
+    let out = run(&root, &["add", "deploy"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let out = run(&root, &["derive"]);
+    assert!(
+        text(&out).contains("axum") && text(&out).contains("cannot deploy"),
+        "{}",
+        text(&out)
+    );
+
+    // On compose it is a service, proxied, with its adapters from [adapters].
+    // (The Worker pipeline goes: this product ships elsewhere now.)
+    std::fs::remove_file(root.join("pipelines/deploy.toml")).unwrap();
+    let cfg = toml
+        + "\n[adapters]\ndeploy = \"compose\"\ndatabase = \"sqlite\"\n\n\
+           [hosts.lan]\nname = \"shop.local\"\nreach = \"lan\"\n\n\
+           [[mounts]]\nhost = \"lan\"\npath = \"/\"\napp = \"server\"\n";
+    std::fs::write(root.join("fiducial.toml"), cfg).unwrap();
+    let out = run(&root, &["add", "capability", "deploy-compose"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let out = run(&root, &["derive"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let compose = std::fs::read_to_string(root.join("deploy/compose.yaml")).unwrap();
+    assert!(
+        compose.contains("shop-server:latest")
+            && compose.contains("DATABASE_PATH: \"/data/server.db\""),
+        "{compose}"
+    );
+    let caddy = std::fs::read_to_string(root.join("deploy/Caddyfile")).unwrap();
+    assert!(
+        caddy.contains("reverse_proxy") && caddy.contains("server:8080"),
+        "{caddy}"
+    );
+}

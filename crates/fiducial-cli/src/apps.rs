@@ -85,6 +85,7 @@ pub const FRAMEWORK: Choices = Choices {
         "sveltekit",
         "astro",
         "hono",
+        "axum",
         "react-router",
         "tanstack-start",
     ],
@@ -142,9 +143,15 @@ impl Choices {
     }
 }
 
-/// Frameworks that render pages. `hono` is a backend, not one of these.
+/// Backends: services with routes and no pages. `axum` is Rust and runs only on
+/// the self-hosted target.
+pub fn is_backend(framework: &str) -> bool {
+    matches!(framework, "hono" | "axum")
+}
+
+/// Frameworks that render pages. A backend is not one of these.
 fn renders_pages(framework: &str) -> bool {
-    !framework.is_empty() && framework != "hono"
+    !framework.is_empty() && !is_backend(framework)
 }
 
 /// What is wrong with the declared apps, each problem with its reason. Empty when
@@ -170,19 +177,27 @@ pub fn problems(cfg: &Config, apps: &BTreeMap<String, App>) -> Vec<String> {
             ));
         }
         // A shell wraps a built web app.
-        if !a.shell.is_empty() && a.framework == "hono" {
+        if !a.shell.is_empty() && is_backend(&a.framework) {
             out.push(format!(
-                "[apps.{name}] shell = {:?} on framework = \"hono\": a shell wraps a built \
+                "[apps.{name}] shell = {:?} on framework = \"{}\": a shell wraps a built \
                  web app, and a backend is not one.",
-                a.shell
+                a.shell, a.framework
             ));
         }
         // An app that has its own backend does not name another.
-        if !a.api.is_empty() && a.framework == "hono" {
+        if !a.api.is_empty() && is_backend(&a.framework) {
             out.push(format!(
-                "[apps.{name}] is a Hono backend and also names api = \"{}\": an API names \
+                "[apps.{name}] is a `{}` backend and also names api = \"{}\": an API names \
                  no API. Declare it on the app that calls it.",
-                a.api
+                a.framework, a.api
+            ));
+        }
+        // A Rust service has no Worker form: it is a container.
+        if a.framework == "axum" && cfg.adapters.get("deploy") == Some("cloudflare") {
+            out.push(format!(
+                "[apps.{name}] framework = \"axum\" cannot deploy with [adapters] deploy = \
+                 \"cloudflare\": a Rust service runs in a container, and a Worker is not one. \
+                 Select deploy = \"compose\", or use framework = \"hono\" for this unit."
             ));
         }
         // An ORM is typed queries over a database; with none selected there is
@@ -310,7 +325,15 @@ mod tests {
 
     #[test]
     fn a_combination_that_does_not_fit_fails_with_the_reason() {
-        let table: [(&str, &str); 4] = [
+        let table: [(&str, &str); 6] = [
+            (
+                "[apps.api]\nframework = \"axum\"\neditor = \"keystatic\"\n",
+                "a backend has none",
+            ),
+            (
+                "[adapters]\ndeploy = \"cloudflare\"\n[apps.api]\nframework = \"axum\"\n",
+                "a Rust service runs in a container",
+            ),
             (
                 "[apps.api]\nframework = \"hono\"\neditor = \"keystatic\"\n",
                 "a backend has none",

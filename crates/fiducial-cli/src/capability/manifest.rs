@@ -575,7 +575,11 @@ fn collect(
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with('.') && name != ".cargo" && name != ".gitignore" {
+        if name.starts_with('.')
+            && name != ".cargo"
+            && name != ".gitignore"
+            && name != ".dockerignore"
+        {
             // `.git`, `.DS_Store` and friends are the checkout, not the
             // capability. `.cargo/config.toml` genuinely is content, and so
             // is a `.gitignore` saying what of its own output not to commit.
