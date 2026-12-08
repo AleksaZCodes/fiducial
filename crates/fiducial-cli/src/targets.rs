@@ -117,6 +117,10 @@ pub struct Hal {
     /// The statement that starts the runtime's executor and timer on this chip.
     #[serde(default)]
     pub start: String,
+    /// The GPIOs the chip's first ADC reads. The second ADC is not used: on these
+    /// chips it cannot be read while Wi-Fi is on, so an analog net on it is not built.
+    #[serde(default)]
+    pub adc1: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

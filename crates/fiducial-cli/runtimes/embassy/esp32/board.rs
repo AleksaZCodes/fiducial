@@ -2,13 +2,21 @@
 //! unit's net table (`unit.rs`). Derived with the runner; do not edit.
 //!
 //! Digital inputs and outputs, a delay, the clock, the reset reason, the
-//! target's facts and the provisioned identity are real. An analog input, a
-//! serial port and an I²C bus are not built yet: asking for one is
+//! target's facts and the provisioned identity are real, and so is an analog input
+//! on the first ADC, read calibrated in millivolts. A serial port and an I²C bus
+//! are not built yet, nor is an analog input on the second ADC: asking for one is
 //! `NotDeclared`, which a program can report, never a wrong answer. Storage
 //! holds nothing, and says so with `Medium`.
 
 use core::fmt::Write as _;
 
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::mutex::Mutex;
+#[allow(unused_imports)]
+use esp_hal::analog::adc::{Adc, AdcCalCurve, AdcConfig, AdcPin, Attenuation};
+#[allow(unused_imports)]
+use esp_hal::peripherals::*;
+use esp_hal::Async;
 use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig, Pull};
 use fiducial_board::config::{self, Config};
 use fiducial_board::embedded_hal::i2c::{self, ErrorType as I2cErrorType};
@@ -32,9 +40,32 @@ fn net(name: &str, kinds: &[Usage]) -> Option<AnyPin<'static>> {
 /// What a kind of net the board does not build is: it cannot be made.
 pub enum Unbuilt {}
 
-impl AnalogInput for Unbuilt {
+// The analog nets of this unit on the first ADC, from its net table.
+// @@ADC@@
+
+type AdcDriver = Adc<'static, ADC1<'static>, Async>;
+
+/// The driver in async mode is `!Send` because its interrupt is bound to the core that
+/// made it. The runtime's executor runs every program on that one core, and only
+/// that code reaches the driver.
+struct Shared(Option<AdcDriver>);
+
+// SAFETY: see above: the driver is created and used on the executor's core only.
+unsafe impl Send for Shared {}
+
+/// The one ADC, shared by every analog input of the board.
+static ADC: Mutex<CriticalSectionRawMutex, Shared> = Mutex::new(Shared(None));
+
+/// An analog input net: one pin of the shared ADC.
+pub struct Analog(Channel);
+
+impl AnalogInput for Analog {
     async fn read_mv(&mut self) -> u16 {
-        match *self {}
+        let mut guard = ADC.lock().await;
+        match guard.0.as_mut() {
+            Some(adc) => self.0.read(adc).await,
+            None => 0,
+        }
     }
 }
 
@@ -104,10 +135,15 @@ impl Storage for NoStorage {
 pub struct EspBoard {
     region: [u8; unit::CONFIG_SIZE],
     reset: ResetReason,
+    channels: [Option<(&'static str, Channel)>; CHANNELS],
 }
 
 impl EspBoard {
-    pub fn new(flash: esp_hal::peripherals::FLASH<'static>) -> Self {
+    pub fn new(flash: FLASH<'static>, adc1: ADC1<'static>) -> Self {
+        let (adc, channels) = build_adc(adc1);
+        if let Ok(mut slot) = ADC.try_lock() {
+            slot.0 = adc;
+        }
         let mut region = [0xFFu8; unit::CONFIG_SIZE];
         let mut storage = esp_storage::FlashStorage::new(flash);
         // A failed read leaves the region erased: the node is unprovisioned.
@@ -115,6 +151,7 @@ impl EspBoard {
         Self {
             region,
             reset: reset_reason(),
+            channels,
         }
     }
 }
@@ -172,7 +209,7 @@ impl core::fmt::Write for Text {
 impl Board for EspBoard {
     type Input = Input<'static>;
     type Output = Output<'static>;
-    type Analog = Unbuilt;
+    type Analog = Analog;
     type Serial = Unbuilt;
     type I2c = Unbuilt;
     type Delay = embassy_time::Delay;
@@ -188,8 +225,15 @@ impl Board for EspBoard {
             net(name, &[Usage::Output, Usage::SwitchedSupply]).ok_or(NotDeclared(Kind::Output))?;
         Ok(Output::new(pin, Level::Low, OutputConfig::default()))
     }
-    fn analog(&mut self, _: &str) -> Result<Self::Analog, NotDeclared> {
-        Err(NotDeclared(Kind::Analog))
+    fn analog(&mut self, name: &str) -> Result<Self::Analog, NotDeclared> {
+        // A net is handed out once: the pin is the program's from then on.
+        let slot = self
+            .channels
+            .iter_mut()
+            .find(|c| c.as_ref().is_some_and(|(n, _)| *n == name))
+            .ok_or(NotDeclared(Kind::Analog))?;
+        let (_, channel) = slot.take().ok_or(NotDeclared(Kind::Analog))?;
+        Ok(Analog(channel))
     }
     fn serial(&mut self, _: &str) -> Result<Self::Serial, NotDeclared> {
         Err(NotDeclared(Kind::Serial))

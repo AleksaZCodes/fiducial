@@ -426,7 +426,8 @@ fn an_esp32_unit_links_a_binary_with_the_boards_nets() {
     std::fs::write(
         root.join("hardware/c6.toml"),
         "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n\n[[module]]\nid = \"mcu\"\npart = \"seeed-xiao-esp32c6\"\n\n\
-         [[wire]]\nnet = \"valve\"\nuse = \"output\"\nends = [\"mcu.D4\", \"mcu.GND\"]\n",
+         [[wire]]\nnet = \"valve\"\nuse = \"output\"\nends = [\"mcu.D4\", \"mcu.GND\"]\n\n\
+         [[wire]]\nnet = \"light\"\nuse = \"analog-in\"\nends = [\"mcu.D0\", \"mcu.GND\"]\n",
     )
     .unwrap();
 
@@ -437,6 +438,16 @@ fn an_esp32_unit_links_a_binary_with_the_boards_nets() {
 
     let ws = root.join("firmware/.build/rustup-stable");
     let unit = ws.join("example-esp32c6-seeed-xiao-esp32c6");
+    let board_rs = std::fs::read_to_string(unit.join("src/board.rs")).unwrap();
+    // The analog net is a typed pin on the first ADC, enabled once with calibration.
+    assert!(
+        board_rs.contains("Channel::G0(config.enable_pin_with_cal"),
+        "{board_rs}"
+    );
+    assert!(
+        board_rs.contains("pub const CHANNELS: usize = 1;"),
+        "{board_rs}"
+    );
     let unit_rs = std::fs::read_to_string(unit.join("src/unit.rs")).unwrap();
     assert!(
         unit_rs

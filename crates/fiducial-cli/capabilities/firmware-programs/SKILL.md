@@ -104,7 +104,7 @@ the module library gives it.
 |---|---|---|
 | `output`, `switched-supply` | `board.output(net)` | a push-pull output, low at start |
 | `contact` | `board.input(net)` | an input pulled up, a closed contact reads low |
-| `analog-in` | `board.analog(net)` | not built yet: `NotDeclared(Analog)` |
+| `analog-in` | `board.analog(net)` | millivolts on the first ADC, calibrated; a pin on the second ADC: `NotDeclared(Analog)` |
 
 Serial and I²C are not built yet either, and storage holds nothing and says so
 (`Medium`); a program that needs one fails visibly, never with a wrong value. The
@@ -123,7 +123,7 @@ feature, not a second program.
 
 ## Not here yet
 
-The network stack for a node with an IP interface, analog, serial and I²C on a
-chip, the `esp-idf` runtime's build, and the RP2040 and STM32 bring-ups
+The network stack for a node with an IP interface, serial, I²C and storage on a
+chip, an analog net on a chip's second ADC (not readable with Wi-Fi on), the `esp-idf` runtime's build, and the RP2040 and STM32 bring-ups
 (`docs/specs/2026-12-07-one-program-many-targets.md`, part E). `fid flash` on a
 unit with no bring-up needs `--binary`.
