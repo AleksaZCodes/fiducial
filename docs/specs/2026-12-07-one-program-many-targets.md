@@ -193,7 +193,7 @@ Read before building, as the step required.
 |---|---|---|
 | A | Target rows as data (`targets/*.toml`, product override in `firmware/targets/`), boards naming target and connection, the checks that read them | 0.53.0 |
 | B | `fiducial-board` trait crate, its `fiducial-sim` implementation, the program layout, `no-chip-in-program`, `fid test firmware` | 0.54.0 |
-| C | Derived build units and runners by toolchain group, the CI matrix, `fid build`, `fid doctor` | |
+| C | Derived build units and runners by toolchain group, the CI matrix, `fid build`, `fid doctor` | 0.55.0 |
 | D | `fid flash`, `fid monitor`, `fid provision` with the target's flasher and the board's connection | |
 | E | Runtimes `embassy` and `esp-idf` as capabilities with target predicates; `fid add firmware <runtime|target>` | |
 
@@ -236,3 +236,32 @@ the target ids and families, so adding a row extends the rule.
 
 Host tests prove a program's logic, not its timing; `fid flash` and `fid
 monitor` on a real node (part D) are the next gate.
+
+## Shipped in part C
+
+`firmware.rs` derives units from the topology and groups them by toolchain;
+`fid build` writes the group workspaces and runs Cargo in each. The sample
+program compiles for `thumbv6m-none-eabi` in a test; the Xtensa and RISC-V
+groups are derived and tested as data, but not compiled here (no `esp`
+toolchain or `riscv32imac` target on the build machine).
+
+Departures from the text above, decided while building:
+
+- **`.build/` is a cache, not a lock entry.** It is regenerated from the
+  declarations by every `fid build`, holds its own `.gitignore`, and is not
+  recorded in `fiducial.lock`. A derived output must be listed in a pipeline's
+  `outputs`; a runner set that changes with the topology cannot be, and nothing
+  reviewable is lost, because the runner holds no logic.
+- **The runner proves compilation, not boot.** Its `lib.rs` re-exports the
+  program's `run`. Bring-up (clocks, executor, the `Board` built from the board
+  table) is the runtime's, so it arrives with the runtimes (part E). Until then
+  `fid build` shows a program compiles for each target, and `--check` is
+  `cargo check`. The size-against-flash check needs a linked binary and moves
+  to part E with it.
+- **Toolchains install on request.** `fid build` stops naming the commands
+  when a toolchain or target is missing and `--setup` runs them; `fid doctor`
+  reports the same. The `esp` channel is installed by `espup`, which is not
+  pinned yet: the row's channel is the installer's own.
+- **The CI workflow is the matrix.** `fid build --matrix` prints one JSON entry
+  per toolchain group; a derived workflow file that consumes it is part E's,
+  with the `esp-idf` group.

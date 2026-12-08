@@ -1,5 +1,6 @@
 pub mod add;
 pub mod advise;
+pub mod build;
 pub mod capability;
 pub mod component;
 pub mod context;

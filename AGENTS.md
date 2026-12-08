@@ -341,6 +341,7 @@ rule that matters most.
 | `fid advise` | Advisory review of the rules code cannot check — asks, never gates |
 | `fid docs` | Documentation freshness, including prose nothing can generate |
 | `fid doctor` | Check for drift: outdated deps, stale templates, un-applied migrations |
+| `fid build` | Build the firmware units the topology needs |
 | `fid test` | Run something on the host: `fid test firmware` |
 | `fid skills` | The AI skills this product's capabilities need the agent to load |
 | `fid workbench` | The private document workbench's guard rails: setup, status, sweep |

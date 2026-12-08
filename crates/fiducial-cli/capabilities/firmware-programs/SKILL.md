@@ -49,8 +49,27 @@ Each program is its own package with an empty `[workspace]`, so it tests on the
 host and the derived runners depend on it by path. A program per role; two
 nodes of one role share one program.
 
+## Build for the chips
+
+```sh
+fid build --list         # the units and their toolchain groups
+fid build node_a         # the unit a node runs (or a program name; none = all)
+fid build --check        # type-check only
+fid build --setup        # install the toolchains and targets the units need
+fid build --matrix       # the groups as JSON, for a CI matrix
+```
+
+A unit is derived, never declared: each distinct (program, runtime, target,
+board) over the nodes that name a `firmware` role and a `hardware` file. Nodes
+are instances, so two on one board share a unit. Units are grouped by
+toolchain, since Cargo cannot mix them: each group is a workspace under
+`firmware/.build/<group>/` (a cache, gitignored, regenerated every time) with a
+`rust-toolchain.toml` and a runner crate per unit. `fid doctor` names a missing
+toolchain and the command that installs it.
+
 ## Not here yet
 
-The network stack for a node with an IP interface comes with the runtimes. The
-derived runners, `fid build` and `fid flash` come with later parts of
+The network stack for a node with an IP interface comes with the runtimes, and
+so does the runner's bring-up: for now a runner proves the program compiles for
+the target. `fid flash` comes with a later part of
 `docs/specs/2026-12-07-one-program-many-targets.md`.

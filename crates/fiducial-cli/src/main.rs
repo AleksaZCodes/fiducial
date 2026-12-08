@@ -15,6 +15,7 @@ mod config;
 mod context;
 mod design;
 mod devices;
+mod firmware;
 mod gate;
 mod guard;
 mod hardware;
@@ -945,6 +946,29 @@ EXIT CODES
     )]
     Doctor,
 
+    /// Build the firmware units the topology needs
+    ///
+    /// Units are derived: each distinct (program, runtime, target, board) over
+    /// the nodes that run a firmware program on a board. They are grouped by
+    /// toolchain and built from `firmware/.build/<group>/`, a cache that is
+    /// regenerated every time. Nodes are instances: two on one board share a unit.
+    Build {
+        /// A node id or a program name (default: every unit)
+        what: Option<String>,
+        /// List the units and their toolchain groups, build nothing
+        #[arg(long)]
+        list: bool,
+        /// Print the toolchain groups as JSON, for a CI matrix
+        #[arg(long)]
+        matrix: bool,
+        /// Type-check only (`cargo check`): no code generation, no link
+        #[arg(long)]
+        check: bool,
+        /// Install the toolchains and targets the units need
+        #[arg(long)]
+        setup: bool,
+    },
+
     /// Run something on the host: `fid test firmware`
     #[command(subcommand)]
     Test(TestCmd),
@@ -1150,6 +1174,19 @@ fn main() -> Result<()> {
         }
         Commands::Docs { check, accept } => commands::docs::run(check, accept),
         Commands::Doctor => commands::doctor::run(),
+        Commands::Build {
+            what,
+            list,
+            matrix,
+            check,
+            setup,
+        } => commands::build::run(commands::build::Options {
+            what: what.as_deref(),
+            list,
+            matrix,
+            check,
+            setup,
+        }),
         Commands::Test(TestCmd::Firmware { program }) => {
             commands::test::firmware(program.as_deref())
         }
