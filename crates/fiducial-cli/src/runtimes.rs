@@ -47,6 +47,24 @@ const BRINGUPS: &[(&str, &str, Bringup)] = &[
     ),
     (
         "embassy",
+        "stm32",
+        Bringup {
+            main: include_str!("../runtimes/embassy/stm32/main.rs"),
+            board: include_str!("../runtimes/embassy/stm32/board.rs"),
+            extras: &[
+                (
+                    "build.rs",
+                    include_str!("../runtimes/embassy/stm32/build.rs"),
+                ),
+                (
+                    "memory.x",
+                    include_str!("../runtimes/embassy/stm32/memory.x"),
+                ),
+            ],
+        },
+    ),
+    (
+        "embassy",
         "rp2",
         Bringup {
             main: include_str!("../runtimes/embassy/rp2/main.rs"),

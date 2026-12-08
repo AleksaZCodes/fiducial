@@ -31,6 +31,7 @@ const LIBRARY: &[&str] = &[
     include_str!("../modules/modbus-temp-probe.toml"),
     include_str!("../modules/mq135-module.toml"),
     include_str!("../modules/photoresistor-module.toml"),
+    include_str!("../modules/nucleo-f401re.toml"),
     include_str!("../modules/raspberry-pi-pico.toml"),
     include_str!("../modules/relay-2ch-opto.toml"),
     include_str!("../modules/relay-4ch-opto.toml"),

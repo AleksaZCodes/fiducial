@@ -426,6 +426,7 @@ pub fn render_runner_main(r: &Runner) -> Option<(String, String)> {
         .replace("@@START@@", &hal.start);
     let adc = match r.target.family.as_str() {
         "rp2" => render_adc_rp2(&r.unit.nets, &hal.adc1),
+        "stm32" => render_adc_stm32(&r.unit.nets, &hal.adc1),
         _ => render_adc(&r.unit.nets, &hal.adc1),
     };
     let board = b.board.replace("// @@ADC@@", &adc);
@@ -454,6 +455,32 @@ pub fn render_runner_extras(r: &Runner) -> Vec<(&'static str, String)> {
             )
         })
         .collect()
+}
+
+/// The analog inputs of a unit on an STM32 chip: each net is a pin's peripheral
+/// (`PA0` is gpio 0, `PB0` is 16) degraded to a channel of the first ADC.
+fn render_adc_stm32(nets: &[Net], adc_gpios: &[u8]) -> String {
+    let chans: Vec<(&str, u8)> = nets
+        .iter()
+        .filter(|n| n.usage == "analog-in")
+        .filter_map(|n| {
+            n.gpio
+                .filter(|g| adc_gpios.contains(g))
+                .map(|g| (n.name.as_str(), g))
+        })
+        .collect();
+    let mut s = format!("pub const CHANNELS: usize = {};\n\n", chans.len());
+    s.push_str(
+        "#[allow(unused_imports)]\nuse embassy_stm32::adc::AdcChannel as _;\n\nfn build_channels() -> [Option<(&'static str, AnyAdcChannel<'static, ADC1>)>; CHANNELS] {\n    [\n",
+    );
+    for (name, g) in &chans {
+        let pin = format!("P{}{}", char::from(b'A' + g / 16), g % 16);
+        s.push_str(&format!(
+            "        // SAFETY: the board's table uses this pin once.\n        Some((\"{name}\", unsafe {{ embassy_stm32::peripherals::{pin}::steal() }}.degrade_adc())),\n"
+        ));
+    }
+    s.push_str("    ]\n}\n");
+    s
 }
 
 /// The analog inputs of a unit on an RP2 chip: its ADC channels are not typed by
@@ -853,15 +880,16 @@ mod tests {
 
     #[test]
     fn a_runner_depends_on_its_program_and_re_exports_run() {
-        let u = unit("room", "stm32f401", "nucleo", &["a"]);
+        let mut u = unit("room", "esp32c6", "xiao", &["a"]);
+        u.runtime = "esp-idf".into();
         let t = lib();
         let r = Runner {
             unit: &u,
-            target: &t["stm32f401"],
+            target: &t["esp32c6"],
             package: "program-room",
             features: &[],
         };
-        // The STM32 row has no bring-up yet: a library that proves it compiles.
+        // The `esp-idf` runtime has no bring-up yet: a library that proves it compiles.
         assert!(render_runner_manifest(&r)
             .contains("program-room = { path = \"../../../programs/room\" }"));
         assert!(render_runner_main(&r).is_none());
@@ -963,8 +991,10 @@ mod tests {
             c.contains("[target.thumbv6m-none-eabi]") && c.contains("-Tlink-rp.x"),
             "{c}"
         );
-        // A chip with no bring-up has no link flags to write.
-        let g = &groups(vec![unit("room", "stm32f401", "nucleo", &["c"])], &t)[0];
+        // A runtime with no bring-up has no link flags to write.
+        let mut idf = unit("room", "esp32c6", "xiao", &["c"]);
+        idf.runtime = "esp-idf".into();
+        let g = &groups(vec![idf], &t)[0];
         assert!(render_cargo_config(g, &t).unwrap().is_none());
     }
 

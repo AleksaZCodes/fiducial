@@ -1,0 +1,23 @@
+# STMicroelectronics NUCLEO-F401RE — UM1724 (STM32 Nucleo-64 boards), Arduino
+# Uno V3 connector: A0 is PA0, A1 PA1, A2 PA4, A3 PB0 (ADC1 channels 0, 1, 4, 8),
+# D2 is PA10, D4 PB5 and D13 PA5 (the user LED LD2). The ST-LINK on the board is
+# the SWD probe that flashes and reads it. The gpio number is the port (A = 0)
+# times 16 plus the pin. 3V3 is the board's regulator output.
+id     = "nucleo-f401re"
+target = "stm32f401"
+connection = "swd"
+name   = "NUCLEO-F401RE"
+kind   = "mcu"
+supply = 3.3
+source = "ST UM1724, STM32 Nucleo-64 boards, Arduino connector pin assignments"
+
+[pins]
+A0  = { gpio = 0,  roles = ["adc"] }
+A1  = { gpio = 1,  roles = ["adc"] }
+A2  = { gpio = 4,  roles = ["adc"] }
+A3  = { gpio = 16, roles = ["adc"] }
+D2  = { gpio = 10, roles = [] }
+D4  = { gpio = 21, roles = [] }
+D13 = { gpio = 5,  roles = [] }
+"3V3" = { roles = ["power"] }
+GND   = { roles = ["ground"] }

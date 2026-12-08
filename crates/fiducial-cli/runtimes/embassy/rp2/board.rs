@@ -136,7 +136,7 @@ impl Storage for RpStorage {
 }
 
 pub struct RpBoard {
-    region: [u8; unit::CONFIG_SIZE],
+    region: &'static [u8],
     reset: ResetReason,
     channels: [Option<(&'static str, AdcPin<'static>)>; CHANNELS],
     flash: Option<Rom>,
@@ -150,14 +150,16 @@ impl RpBoard {
                 *slot = Some(Adc::new(adc, Irqs, AdcConfig::default()));
             }
         }
-        let mut region = [0xFFu8; unit::CONFIG_SIZE];
-        if unit::CONFIG_SIZE != 0 {
-            // The flash is mapped into the address space: the config region reads
-            // like memory.
+        // The flash is mapped into the address space, so the config region is read
+        // where it is: it can be a whole erase sector, more than the RAM can hold.
+        let region: &'static [u8] = if unit::CONFIG_SIZE != 0 {
             let at = (unit::FLASH_BASE + unit::CONFIG_OFFSET) as *const u8;
-            // SAFETY: the region lies inside the part's flash, which is always mapped.
-            region.copy_from_slice(unsafe { core::slice::from_raw_parts(at, unit::CONFIG_SIZE) });
-        }
+            // SAFETY: the region lies inside the part's flash, which is always mapped
+            // and is not written while the program runs (storage is another region).
+            unsafe { core::slice::from_raw_parts(at, unit::CONFIG_SIZE) }
+        } else {
+            &[]
+        };
         let reset = reset_reason(&Watchdog::new(wd));
         Self {
             region,
@@ -249,7 +251,7 @@ impl Board for RpBoard {
         self.reset
     }
     fn identity(&self) -> Option<Identity<'_>> {
-        let c = Config::parse(&self.region).ok()?;
+        let c = Config::parse(self.region).ok()?;
         let device: [u8; 8] = c.get(config::KEY_DEVICE)?.try_into().ok()?;
         Some(Identity {
             device: DeviceId::new(device),

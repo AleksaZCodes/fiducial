@@ -199,7 +199,8 @@ Read before building, as the step required.
 | E2 | Analog inputs on the ESP32 family: `adc1` in the target row, a generated typed channel per analog net, calibrated millivolts | 0.62.0 |
 | E3 | Flash-backed `Storage` on the ESP32 family: `[storage]` in the target row, `FlashKv`, host-tested against a RAM flash | 0.63.0 |
 | E4 | The `embassy` bring-up for the RP2 family: GPIO, ADC, storage, identity, reset reason; the runner writes its linker script and build script | 0.64.0 |
-| E | A bus declaration for serial and I²C; the STM32 bring-up; the `esp-idf` runtime; the network stack; `fid add firmware <runtime>`; the derived CI workflow | |
+| E5 | The `embassy` bring-up for the STM32 family, and the `nucleo-f401re` module | 0.65.0 |
+| E | A bus declaration for serial and I²C; the `esp-idf` runtime; the network stack; `fid add firmware <runtime>`; the derived CI workflow | |
 
 ## Shipped in part A
 
@@ -408,3 +409,26 @@ moves the image limit to 2036 KiB).
   verified:** anything running (no board), the second-stage boot loader choice
   (`embassy-rp`'s default for the Pico's flash chip), the ADC readings and the
   watchdog reset reasons.
+
+## Shipped in part E5
+
+The STM32 family has an `embassy` bring-up (`runtimes/embassy/stm32/`), with a
+board to run it on: the `nucleo-f401re` module (UM1724's Arduino connector, a
+subset of its pins, flashed by the board's own ST-LINK over SWD). A pin's gpio
+number is its port (A = 0) times 16 plus the pin, so `PB0` is 16, and an analog
+net is the pin's peripheral degraded to a channel of ADC1 (`adc1` in the row
+lists PA0–PA7, PB0–PB1, PC0–PC5). The row's image limit is the first 128 KiB (the
+sectors that are not the larger ones), the two 128 KiB sectors after it are the
+storage and the last is the config region. Reset reasons are read from RCC's
+reset flags and cleared once read, since the flags otherwise persist across later
+resets.
+
+- **The config region is read in place, not copied.** It is a whole 128 KiB
+  sector here, more than the 96 KiB of RAM; the first link of this bring-up
+  failed on exactly that. The RP2 board now borrows its region the same way.
+- **Verified here:** the unit derives and links for Cortex-M4F with the image
+  limit applied. **Not verified:** anything running; the ADC sample time
+  (144 cycles) and the 3.3 V scaling; the timer the HAL's time driver picks; the
+  pin table beyond what UM1724 states for the Arduino connector.
+- With this, every family of the `embassy` runtime has a bring-up. The `esp-idf`
+  runtime is the one left, and a unit on it is still a library.
