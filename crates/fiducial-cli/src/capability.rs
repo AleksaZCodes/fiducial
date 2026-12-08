@@ -462,6 +462,7 @@ pub fn refuse_app_name(root: &Path, dir: &str) -> Option<String> {
 /// directory, or `None` when the file is not part of the app.
 fn into_app(path: &str, dir: &str) -> Option<String> {
     path.strip_prefix("apps/web/")
+        .or_else(|| path.strip_prefix("apps/api/"))
         .map(|rest| format!("{}{rest}", app_dir(dir)))
 }
 

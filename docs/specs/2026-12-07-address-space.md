@@ -169,3 +169,12 @@ Shipped in pieces, each its own release:
   `<deployment>-<slug>.local`, not `<deployment>.<slug>.local`. **Not run:** the
   Avahi image (`ydkn/avahi`) and the Cloudflare calls were not run (no Docker, no
   account); the node-side resolver is firmware runtime work (part E).
+- **0.60.0** — the `axum` app framework, the Rust twin of `hono`: capability
+  `api-axum`, `fid add app axum [--name <app>]`. A service unit on compose
+  (`/healthz`, adapters built from the environment the deploy target derives from
+  `[adapters]`, a Dockerfile); refused by name on Cloudflare. The adapters are
+  wired through that environment rather than a generated Rust factory, so the
+  one source stays `fiducial.toml` and no second generator exists; the `sqlite`
+  and `ollama` implementations are compiled in by default and a build with one
+  off while its contract is selected fails at start naming it. `auth = "native"`
+  is not wired: it needs accounts from the database, which is application code.
