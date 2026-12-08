@@ -38,6 +38,8 @@
 #![warn(missing_docs)]
 
 pub mod config;
+#[cfg(feature = "flash-storage")]
+pub mod flash;
 
 pub use embedded_hal;
 pub use embedded_hal_async;

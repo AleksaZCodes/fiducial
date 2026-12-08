@@ -25,9 +25,9 @@ dependencies = [
 
 [[package]]
 name = "allocator-api2"
-version = "0.2.21"
+version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
+checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
 name = "android_system_properties"
@@ -502,6 +502,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "embassy-futures"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc2d050bdc5c21e0862a89256ed8029ae6c290a93aecefc73084b3002cdebb01"
+
+[[package]]
 name = "embedded-hal"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -541,6 +547,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2564b9f813c544241430e147d8bc454815ef9ac998878d30cc3055449f7fd4c0"
 dependencies = [
  "embedded-io 0.7.1",
+]
+
+[[package]]
+name = "embedded-storage"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c815b3ed4213d85d6cfd274b871f430c0681084e28dfd4a537877f47f844ec83"
+
+[[package]]
+name = "embedded-storage-async"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69aa7787b8ba0cf4e626c95839f811d853b75e24a0f7312a1eef324fedc13b21"
+dependencies = [
+ "embedded-storage",
 ]
 
 [[package]]
@@ -595,11 +616,11 @@ checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 
 [[package]]
 name = "fiducial"
-version = "0.62.0"
+version = "0.63.0"
 
 [[package]]
 name = "fiducial-adapters"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -616,18 +637,22 @@ dependencies = [
 
 [[package]]
 name = "fiducial-board"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
+ "embassy-futures",
  "embedded-hal",
  "embedded-hal-async",
  "embedded-io-async",
+ "embedded-storage",
+ "embedded-storage-async",
  "fiducial-core",
  "fiducial-protocol",
+ "sequential-storage",
 ]
 
 [[package]]
 name = "fiducial-cli"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -657,11 +682,11 @@ dependencies = [
 
 [[package]]
 name = "fiducial-core"
-version = "0.62.0"
+version = "0.63.0"
 
 [[package]]
 name = "fiducial-declare"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "ed25519-dalek",
  "hex",
@@ -676,7 +701,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-eda"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "fiducial-geometry",
  "serde",
@@ -685,14 +710,14 @@ dependencies = [
 
 [[package]]
 name = "fiducial-geometry"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "fiducial-identity"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "ed25519-dalek",
  "fiducial-core",
@@ -701,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-mesh"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "fiducial-geometry",
  "libm",
@@ -709,11 +734,11 @@ dependencies = [
 
 [[package]]
 name = "fiducial-model"
-version = "0.62.0"
+version = "0.63.0"
 
 [[package]]
 name = "fiducial-ota"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "ed25519-dalek",
  "fiducial-protocol",
@@ -724,25 +749,25 @@ dependencies = [
 
 [[package]]
 name = "fiducial-protocol"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "fiducial-quantity"
-version = "0.62.0"
+version = "0.63.0"
 
 [[package]]
 name = "fiducial-rt"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "fiducial-sim"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "embedded-hal",
  "embedded-hal-async",
@@ -755,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-tauri"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "fiducial-protocol",
  "serde",
@@ -765,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-wasm"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "fiducial-core",
  "ts-rs",
@@ -798,9 +823,9 @@ checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -987,9 +1012,9 @@ dependencies = [
 
 [[package]]
 name = "http"
-version = "1.5.0"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "918d3568bebf352712bc2ef3d46a8bcf1a75b373be6539de198e9105cbbf9ce0"
+checksum = "a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05"
 dependencies = [
  "bytes",
  "itoa",
@@ -1026,9 +1051,9 @@ checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
 name = "hyper"
-version = "1.12.0"
+version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c3e324da4c95177d6291d4c8730197c0d1822f8a9766814a4a44fa5ab797c9c"
+checksum = "0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c"
 dependencies = [
  "atomic-waker",
  "bytes",
@@ -1217,9 +1242,9 @@ dependencies = [
 
 [[package]]
 name = "ipnet"
-version = "2.12.2"
+version = "2.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
+checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
 name = "is_terminal_polyfill"
@@ -1296,9 +1321,9 @@ dependencies = [
 
 [[package]]
 name = "log"
-version = "0.4.34"
+version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
+checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "mach2"
@@ -1732,6 +1757,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
+name = "sequential-storage"
+version = "8.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1550e4d0c7a6a54e2d7884309dc6bfe206d2d8884cb5498177fd936cb233616d"
+dependencies = [
+ "embedded-storage-async",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2044,9 +2078,9 @@ dependencies = [
 
 [[package]]
 name = "sync_wrapper"
-version = "1.0.2"
+version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bf256ce5efdfa370213c1dabab5935a12e49f2c58d15e9eac2870d3b4f27263"
+checksum = "38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb"
 dependencies = [
  "futures-core",
 ]
@@ -2334,9 +2368,9 @@ checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",

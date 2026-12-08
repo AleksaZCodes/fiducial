@@ -313,7 +313,7 @@ pub fn render_runner_manifest(r: &Runner) -> String {
     ));
     if r.bringup().is_some() {
         s.push_str(&format!(
-            "fiducial-board = \"{}\"\n",
+            "fiducial-board = {{ version = \"{}\", features = [\"flash-storage\"] }}\n",
             crate::capability::PLATFORM_VERSION
         ));
         if let Some(h) = r.target.hal.get(&u.runtime) {
@@ -389,6 +389,14 @@ pub fn render_unit_source(r: &Runner) -> String {
         .unwrap_or((0, 0));
     s.push_str(&format!(
         "pub const CONFIG_OFFSET: u32 = {offset:#X};\npub const CONFIG_SIZE: usize = {size:#X};\n"
+    ));
+    let (so, ss) = t
+        .storage
+        .as_ref()
+        .map(|c| (c.offset, c.size))
+        .unwrap_or((0, 0));
+    s.push_str(&format!(
+        "pub const STORAGE_OFFSET: u32 = {so:#X};\npub const STORAGE_SIZE: u32 = {ss:#X};\n"
     ));
     s
 }
@@ -838,7 +846,8 @@ mod tests {
             "{unit_rs}"
         );
         assert!(
-            unit_rs.contains("CONFIG_OFFSET: u32 = 0x3FF000"),
+            unit_rs.contains("CONFIG_OFFSET: u32 = 0x3FF000")
+                && unit_rs.contains("STORAGE_OFFSET: u32 = 0x3FD000"),
             "{unit_rs}"
         );
         assert!(unit_rs.contains("adc_input_max_mv: 3300"), "{unit_rs}");

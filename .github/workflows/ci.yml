@@ -316,6 +316,8 @@ jobs:
 
       # The derived runners: one unit per program, runtime, target and board,
       # built and linked here for the RP2040 and the ESP32-C6.
+      - name: The flash-backed storage (host, against a RAM flash)
+        run: cargo test -p fiducial-board --features flash-storage
       - name: Derive, build and link the firmware units
         run: cargo test -p fiducial-cli --test firmware_build
 

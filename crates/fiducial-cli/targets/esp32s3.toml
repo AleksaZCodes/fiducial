@@ -26,7 +26,7 @@ deps = [
   'esp-bootloader-esp-idf = { version = "0.6", features = ["esp32s3"] }',
   'esp-backtrace = { version = "0.20", features = ["esp32s3", "panic-handler", "defmt"] }',
   'esp-println = { version = "0.18", features = ["esp32s3", "defmt-espflash"] }',
-  'esp-storage = { version = "0.10", features = ["esp32s3"] }',
+  'esp-storage = { version = "0.10", features = ["esp32s3", "embedded-storage"] }',
   'embassy-executor = { version = "0.10", default-features = false }',
   'embassy-time = { version = "0.5", default-features = false }',
   'embassy-sync = { version = "0.7", default-features = false }',
@@ -71,3 +71,9 @@ provision = ["write-bin", "--port", "{port}", "{address}", "{file}"]
 [config]
 offset = 0x3FF000
 size   = 0x1000
+
+# Two sectors just below the config region hold a program's `Storage` (its
+# thresholds and schedule). They lie past the 1 MiB the image may take.
+[storage]
+offset = 0x3FD000
+size   = 0x2000

@@ -197,7 +197,8 @@ Read before building, as the step required.
 | D | `fid flash`, `fid monitor`, `fid provision` with the target's flasher and the board's connection | 0.56.0 |
 | E1 | Runtimes as data; the `embassy` bring-up for the ESP32 family (digital I/O, delay, clock, reset reason, facts, identity), linked binaries, `--features`, the size check, the Xtensa CI job | 0.61.0 |
 | E2 | Analog inputs on the ESP32 family: `adc1` in the target row, a generated typed channel per analog net, calibrated millivolts | 0.62.0 |
-| E | Serial, I²C and storage on the ESP32 family; the RP2040 and STM32 bring-ups; the `esp-idf` runtime; the network stack; `fid add firmware <runtime>`; the derived CI workflow | |
+| E3 | Flash-backed `Storage` on the ESP32 family: `[storage]` in the target row, `FlashKv`, host-tested against a RAM flash | 0.63.0 |
+| E | A bus declaration for serial and I²C; the RP2040 and STM32 bring-ups; the `esp-idf` runtime; the network stack; `fid add firmware <runtime>`; the derived CI workflow | |
 
 ## Shipped in part A
 
@@ -349,3 +350,27 @@ which the `Shared` wrapper states.
   (`tests/firmware_build.rs`). **Not verified:** the readings (no board), the S3
   (Xtensa CI job), and that 11 dB suits every sensor: a program that needs a
   different attenuation needs a declaration for it, which does not exist yet.
+
+## Shipped in part E3
+
+`Storage` is real on the ESP32 family. `fiducial_board::flash::FlashKv` (feature
+`flash-storage`, on in every embassy runner) keeps a key-value map in the sectors
+a target row's `[storage]` names, over `sequential-storage` 8. That crate is
+async and `Storage` is not (a program decides what to store between two awaits,
+and a flash write is no place to yield), so the chip's blocking flash is wrapped
+(`Blocking`) and each call completes at its first poll. A key is hashed to a fixed
+name and the item carries the key itself: a collision is refused with `NoRoom`,
+never read as another key. The row's `[storage]` is validated: whole 4 KiB
+sectors, at least two, past the image limit, clear of the config region.
+
+- **Verified here:** the map against a RAM flash on the host (read-back,
+  replacement across many wraps, independence of keys, a value that does not fit,
+  a restart), and the C6 unit links with it. **Not verified:** real flash
+  behaviour: on the S3 (two cores) `esp-storage`'s own locking is relied on, and
+  no board has run any of it.
+- **Serial and I²C are not built, deliberately.** A hardware file's `use` names a
+  single-pin net; it declares no bus, so a program has no bus name to ask for and
+  the board no pins to give it. Building them first would invent that
+  declaration. It is its own piece (a `bus` wire shape in the hardware file, the
+  module library's I²C and UART pin roles, and the board's driver), and no step of
+  the product uses either bus.

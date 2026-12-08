@@ -5,8 +5,8 @@
 //! target's facts and the provisioned identity are real, and so is an analog input
 //! on the first ADC, read calibrated in millivolts. A serial port and an I²C bus
 //! are not built yet, nor is an analog input on the second ADC: asking for one is
-//! `NotDeclared`, which a program can report, never a wrong answer. Storage
-//! holds nothing, and says so with `Medium`.
+//! `NotDeclared`, which a program can report, never a wrong answer. Storage is the
+//! target's `[storage]` sectors, kept as a key-value map that survives power loss.
 
 use core::fmt::Write as _;
 
@@ -19,6 +19,7 @@ use esp_hal::peripherals::*;
 use esp_hal::Async;
 use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig, Pull};
 use fiducial_board::config::{self, Config};
+use fiducial_board::flash::{Blocking, FlashKv};
 use fiducial_board::embedded_hal::i2c::{self, ErrorType as I2cErrorType};
 use fiducial_board::{
     AnalogInput, Board, DeviceId, Facts, Identity, Kind, NotDeclared, ResetReason, Storage,
@@ -119,16 +120,25 @@ impl fiducial_board::embedded_hal_async::i2c::I2c for Unbuilt {
     }
 }
 
-/// Storage that holds nothing: every write fails with `Medium`, which a program
-/// handles like any failed medium, and every read finds nothing.
-pub struct NoStorage;
+type Flash = Blocking<esp_storage::FlashStorage<'static>>;
 
-impl Storage for NoStorage {
-    fn write(&mut self, _: &str, _: &[u8]) -> Result<(), StorageError> {
-        Err(StorageError::Medium)
+/// The board's storage: the target's sectors as a map, or nothing when the target
+/// reserves none, which fails every write with `Medium` like any failed medium and
+/// finds nothing on a read.
+pub struct EspStorage(Option<FlashKv<Flash>>);
+
+impl Storage for EspStorage {
+    fn write(&mut self, key: &str, value: &[u8]) -> Result<(), StorageError> {
+        match &mut self.0 {
+            Some(kv) => kv.write(key, value),
+            None => Err(StorageError::Medium),
+        }
     }
-    fn read(&mut self, _: &str, _: &mut [u8]) -> Result<Option<usize>, StorageError> {
-        Ok(None)
+    fn read(&mut self, key: &str, buf: &mut [u8]) -> Result<Option<usize>, StorageError> {
+        match &mut self.0 {
+            Some(kv) => kv.read(key, buf),
+            None => Ok(None),
+        }
     }
 }
 
@@ -136,6 +146,8 @@ pub struct EspBoard {
     region: [u8; unit::CONFIG_SIZE],
     reset: ResetReason,
     channels: [Option<(&'static str, Channel)>; CHANNELS],
+    /// The flash, until the program asks for its storage.
+    flash: Option<esp_storage::FlashStorage<'static>>,
 }
 
 impl EspBoard {
@@ -152,6 +164,7 @@ impl EspBoard {
             region,
             reset: reset_reason(),
             channels,
+            flash: Some(storage),
         }
     }
 }
@@ -213,7 +226,7 @@ impl Board for EspBoard {
     type Serial = Unbuilt;
     type I2c = Unbuilt;
     type Delay = embassy_time::Delay;
-    type Storage = NoStorage;
+    type Storage = EspStorage;
 
     fn input(&mut self, name: &str) -> Result<Self::Input, NotDeclared> {
         let pin = net(name, &[Usage::Contact]).ok_or(NotDeclared(Kind::Input))?;
@@ -245,7 +258,17 @@ impl Board for EspBoard {
         embassy_time::Delay
     }
     fn storage(&mut self) -> Self::Storage {
-        NoStorage
+        // The flash is handed over once: a second call gets a store that holds nothing.
+        let kv = (unit::STORAGE_SIZE != 0)
+            .then(|| self.flash.take())
+            .flatten()
+            .and_then(|f| {
+                FlashKv::new(
+                    Blocking(f),
+                    unit::STORAGE_OFFSET..unit::STORAGE_OFFSET + unit::STORAGE_SIZE,
+                )
+            });
+        EspStorage(kv)
     }
     fn now_ms(&self) -> u64 {
         embassy_time::Instant::now().as_millis()
