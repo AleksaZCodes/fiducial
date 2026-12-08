@@ -46,7 +46,10 @@ cd "$work"
 cd building
 "$fid" add capability topology >/dev/null
 "$fid" add capability deploy-compose >/dev/null
-printf '\n[adapters]\ndeploy = "compose"\n\n[deploy]\nhttps_port = 8443\nhttp_port = 8080\nbroker_port = 8883\n' >> fiducial.toml
+printf '\n[adapters]\ndeploy = "compose"\n' >> fiducial.toml
+# The capability already declared a [deploy] table: put the ports into it.
+grep -q '^\[deploy\]$' fiducial.toml || printf '\n[deploy]\n' >> fiducial.toml
+sed -i 's/^\[deploy\]$/[deploy]\nhttps_port = 8443\nhttp_port = 8080\nbroker_port = 8883/' fiducial.toml
 # Something else on this machine already holds 80 and 443.
 docker run -d --name "$holder" -p 80:80 -p 443:443 alpine sleep 600 >/dev/null
 # The topology declares a broker, so derive owes its config and names it here.
