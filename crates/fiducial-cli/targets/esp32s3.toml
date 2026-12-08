@@ -32,7 +32,7 @@ deps = [
   'defmt = "1"',
 ]
 rustflags = ["-C", "link-arg=-Tlinkall.x", "-C", "link-arg=-Tdefmt.x"]
-start = "esp_rtos::start(timg0.timer0);"
+start = "esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);"
 
 [hal.esp-idf]
 crates = ["esp-idf-svc", "esp-idf-hal", "esp-idf-sys"]

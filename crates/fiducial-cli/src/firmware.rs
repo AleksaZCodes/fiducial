@@ -799,7 +799,7 @@ mod tests {
         assert!(render_runner_main(&r3)
             .unwrap()
             .0
-            .contains("esp_rtos::start(timg0.timer0);"));
+            .contains("esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);"));
     }
 
     #[test]
