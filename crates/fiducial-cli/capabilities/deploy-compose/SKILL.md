@@ -124,6 +124,51 @@ or removing a public host changes that service and that host's site, and nothing
 else. **The broker is never tunnelled:** no Caddy site routes to it and
 `cloudflared` has no path to it; it listens on the local network's port alone.
 
+## Finding the broker without an address
+
+A bus that declares a broker may declare how nodes find it, in order:
+
+```toml
+[[bus]]
+id        = "lan"
+type      = "ip"
+protocol  = "mqtt"
+tls       = true
+broker    = "server"
+discovery = ["mdns", "dns", "last-known"]
+connect   = ["room_1.wifi", "server.eth0"]
+```
+
+```toml
+[adapters]
+dns = "cloudflare"        # none (default) | cloudflare — only for `dns`
+
+[deploy]
+deployment = "school-a"   # default: the product name; one value per installation
+```
+
+- **`mdns`** adds an `avahi` service on the host network with its own host name,
+  so the machine's hostname is never touched and several machines called
+  `raspberrypi` never collide. It advertises `_mqtt._tcp` with the product and
+  deployment in the TXT record, and `<product>.local` (or
+  `<deployment>-<product>.local` for a second deployment: an mDNS host name is
+  one label). Outputs: `deploy/avahi/avahi-daemon.conf`, `deploy/avahi/mqtt.service`.
+- **`dns`** adds a `dns` service that keeps each declared `reach = "lan"` host that
+  is not a `.local` name pointing at the machine's current LAN address, through
+  the `dns` contract (`cloudflare`; candidates `route53`, `rfc2136`). Secrets
+  `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ZONE_ID` go in `deploy/.env`. Output:
+  `deploy/dns/update.sh`. `dns` with `[adapters] dns` unset, or with no LAN host
+  that has a domain, fails derive by name.
+- **`last-known`** derives nothing: the node remembers the address that worked.
+
+List the outputs a bus owes in the pipeline, as for the broker; derive names any
+that are missing. `fid provision` writes the way list and the names into a node's
+config (`mqtt.<bus>.discovery`, `.mdns`, `.dns`), never an address, and no longer
+asks for the broker's name when the bus declares `discovery`. A node accepts an
+endpoint only if its TXT product and deployment match what it was provisioned
+with and its certificate chains to the provisioned CA. The node-side resolver
+belongs to the firmware runtime and is not part of this capability.
+
 ## Serving the web app as a static export
 
 With `[deploy] static_dir = "apps/web/out"`, the web app is plain files and Caddy

@@ -45,6 +45,7 @@ Capabilities
   storage        not selected
   deploy         not selected
   tunnel         not selected
+  dns            not selected
   email          not selected
   newsletter     not selected
   errors         not selected

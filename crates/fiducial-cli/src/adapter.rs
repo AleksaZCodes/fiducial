@@ -89,6 +89,12 @@ pub static CONTRACTS: &[Contract] = &[
         candidates: &["tailscale-funnel", "frp"],
     },
     Contract {
+        name: "dns",
+        description: "A name kept pointing at a self-hosted machine's current LAN address",
+        implementations: &[NONE, "cloudflare"],
+        candidates: &["route53", "rfc2136"],
+    },
+    Contract {
         name: "email",
         description: "Transactional email: send, template, verify a domain",
         implementations: &[NONE, "resend"],

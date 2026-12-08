@@ -22,7 +22,7 @@ pub struct Common<'a> {
 
 pub struct ProvisionOptions<'a> {
     pub common: Common<'a>,
-    pub deployment: String,
+    pub deployment: Option<String>,
     pub set: Vec<String>,
     pub file: Vec<String>,
     pub out: Option<String>,
@@ -174,10 +174,14 @@ pub fn provision(o: ProvisionOptions) -> Result<()> {
     let given = flash::gather(&needs, &o.set, &o.file, &|k| std::env::var(k).ok())?;
 
     let cfg = Config::load(&r.root.join(crate::config::CONFIG_FILE))?;
+    let deployment = o
+        .deployment
+        .clone()
+        .unwrap_or_else(|| crate::compose::deployment_of(&cfg));
     let mut entries: Vec<(String, Vec<u8>)> = vec![
         (
             fiducial_board::config::KEY_DEVICE.into(),
-            flash::device_id(&o.deployment, c.node).to_vec(),
+            flash::device_id(&deployment, c.node).to_vec(),
         ),
         (
             fiducial_board::config::KEY_PRODUCT.into(),
@@ -185,12 +189,13 @@ pub fn provision(o: ProvisionOptions) -> Result<()> {
         ),
         (
             fiducial_board::config::KEY_DEPLOYMENT.into(),
-            o.deployment.clone().into_bytes(),
+            deployment.clone().into_bytes(),
         ),
     ];
     for n in &needs {
         entries.push((n.key.clone(), given[&n.key].clone()));
     }
+    entries.extend(discovery_entries(&cfg, &r.topology, node)?);
     let bytes = flash::region_bytes(&entries, region.size)?;
     println!(
         "✦ fid provision {} — {} value(s), {} byte region at 0x{:X}",
@@ -221,6 +226,44 @@ pub fn provision(o: ProvisionOptions) -> Result<()> {
     result
 }
 
+/// What a node needs to find its broker by name: the ways, in order, and the
+/// names they use. Derived from the declaration, so nothing is typed twice;
+/// never an address.
+fn discovery_entries(
+    cfg: &Config,
+    t: &crate::topology::Topology,
+    node: &crate::topology::Node,
+) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut v = Vec::new();
+    if cfg.adapters.get("deploy") != Some("compose") {
+        return Ok(v);
+    }
+    let plan = crate::compose::plan(cfg, Some(t))?;
+    let Some(d) = plan.discovery.as_ref() else {
+        return Ok(v);
+    };
+    let joins = t.bus.iter().any(|b| {
+        b.id == d.bus
+            && b.connect.iter().any(|e| {
+                e.split_once('.')
+                    .is_some_and(|(n, i)| n == node.id && node.interfaces.iter().any(|x| x == i))
+            })
+    });
+    if joins {
+        v.push((
+            format!("mqtt.{}.discovery", d.bus),
+            d.order.join(",").into_bytes(),
+        ));
+        if let Some(m) = &d.mdns {
+            v.push((format!("mqtt.{}.mdns", d.bus), m.clone().into_bytes()));
+        }
+        if !d.dns.is_empty() {
+            v.push((format!("mqtt.{}.dns", d.bus), d.dns.join(",").into_bytes()));
+        }
+    }
+    Ok(v)
+}
+
 fn tempfile_dir() -> Result<PathBuf> {
     let d = std::env::temp_dir().join(format!("fid-provision-{}", std::process::id()));
     std::fs::create_dir_all(&d)?;
@@ -245,5 +288,64 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     {
         std::fs::write(path, bytes)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TOPO: &str = r#"
+[[system]]
+id = "s"
+nodes = ["c", "srv"]
+
+[[node]]
+id = "c"
+kind = "mcu"
+interfaces = ["wifi"]
+
+[[node]]
+id = "srv"
+kind = "host"
+interfaces = ["eth0"]
+
+[[bus]]
+id = "lan"
+type = "ip"
+protocol = "mqtt"
+tls = true
+broker = "srv"
+discovery = ["mdns", "last-known"]
+connect = ["c.wifi", "srv.eth0"]
+"#;
+
+    fn cfg() -> Config {
+        toml::from_str(
+            "[product]\nname = \"noark\"\nversion = \"0.1.0\"\n\n[adapters]\ndeploy = \"compose\"\n",
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_node_is_given_the_ways_and_the_names_never_an_address() {
+        let t: crate::topology::Topology = toml::from_str(TOPO).unwrap();
+        let node = t.node.iter().find(|n| n.id == "c").unwrap();
+        let e = discovery_entries(&cfg(), &t, node).unwrap();
+        let get = |k: &str| {
+            e.iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| String::from_utf8(v.clone()).unwrap())
+        };
+        assert_eq!(
+            get("mqtt.lan.discovery").as_deref(),
+            Some("mdns,last-known")
+        );
+        assert_eq!(get("mqtt.lan.mdns").as_deref(), Some("noark.local"));
+        assert!(get("mqtt.lan.dns").is_none());
+        // The broker's name is derived, so it is not asked for.
+        let needs = flash::needs(&t, node, &["wifi"].into_iter().collect());
+        assert!(!needs.iter().any(|n| n.key == "mqtt.lan.broker"));
+        assert!(needs.iter().any(|n| n.key == "mqtt.lan.ca"));
     }
 }

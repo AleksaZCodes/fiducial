@@ -164,8 +164,15 @@ pub struct Bus {
     /// Baud rate for `rs485` (and the other serial types).
     #[serde(default)]
     pub baud: Option<u32>,
+    /// How a node finds this bus's broker at run time, in order: `mdns`, `dns`,
+    /// `last-known`. Names and identity, never an address.
+    #[serde(default)]
+    pub discovery: Vec<String>,
     pub connect: Vec<String>,
 }
+
+/// The ways a node can find a broker.
+pub const DISCOVERY: [&str; 3] = ["mdns", "dns", "last-known"];
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -283,6 +290,28 @@ pub fn hardware_files(n: &Node) -> Vec<&String> {
 /// not talk: so it is declared once here and derived into the firmware's
 /// constants, and a rate on a bus that has no such field is refused rather than
 /// ignored, because a typo that is ignored is a typo nobody sees.
+fn bus_discovery_problems(b: &Bus, out: &mut Vec<String>) {
+    let id = &b.id;
+    if b.discovery.is_empty() {
+        return;
+    }
+    if b.broker.is_none() {
+        out.push(format!(
+            "bus `{id}`: `discovery` is how a node finds a broker, and this bus declares no `broker`"
+        ));
+    }
+    for (i, d) in b.discovery.iter().enumerate() {
+        if !DISCOVERY.contains(&d.as_str()) {
+            out.push(format!(
+                "bus `{id}`: discovery `{d}` is not a way to find a broker. Known: {}",
+                DISCOVERY.join(", ")
+            ));
+        } else if b.discovery[..i].contains(d) {
+            out.push(format!("bus `{id}`: discovery lists `{d}` twice"));
+        }
+    }
+}
+
 fn bus_rate_problems(b: &Bus, out: &mut Vec<String>) {
     const CAN_MAX: u32 = 1_000_000;
     const CAN_FD_DATA_MAX: u32 = 8_000_000;
@@ -484,6 +513,7 @@ pub fn validate(t: &Topology) -> Vec<String> {
             ));
         }
         bus_rate_problems(b, &mut out);
+        bus_discovery_problems(b, &mut out);
         if b.kind == "ip" {
             match b.protocol.as_deref() {
                 Some("mqtt") if !b.tls => out.push(format!(
@@ -1320,5 +1350,22 @@ connect = ["plc.uart1", "drive.uart1"]
         );
         let e = validate(&parse(&on_mcu)).join("\n");
         assert!(e.contains("`rt` is for a Linux host"), "{e}");
+    }
+
+    #[test]
+    fn discovery_is_a_known_list_on_a_bus_with_a_broker() {
+        let t = |extra: &str| -> Vec<String> {
+            let text = format!(
+                "[[system]]\nid = \"s\"\nnodes = [\"n\"]\n\n[[node]]\nid = \"n\"\nkind = \"host\"\n\n[[bus]]\nid = \"b\"\ntype = \"ip\"\nprotocol = \"mqtt\"\nconnect = [\"n.eth0\"]\n{extra}"
+            );
+            let topo: Topology = toml::from_str(&text).unwrap();
+            let mut out = Vec::new();
+            bus_discovery_problems(&topo.bus[0], &mut out);
+            out
+        };
+        assert!(t("broker = \"n\"\ndiscovery = [\"mdns\", \"dns\", \"last-known\"]").is_empty());
+        assert!(t("broker = \"n\"\ndiscovery = [\"carrier-pigeon\"]")[0].contains("not a way"));
+        assert!(t("broker = \"n\"\ndiscovery = [\"mdns\", \"mdns\"]")[0].contains("twice"));
+        assert!(t("discovery = [\"mdns\"]")[0].contains("no `broker`"));
     }
 }

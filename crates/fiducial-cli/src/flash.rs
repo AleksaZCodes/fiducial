@@ -140,11 +140,15 @@ pub fn needs(t: &Topology, node: &Node, radios: &std::collections::BTreeSet<&str
                 .is_some_and(|(n, i)| n == node.id && node.interfaces.iter().any(|x| x == i))
         });
         if b.kind == "ip" && b.protocol.as_deref() == Some("mqtt") && mine {
-            v.push(Need {
-                key: format!("mqtt.{}.broker", b.id),
-                what: "the broker's name (never an address)",
-                file: false,
-            });
+            // A bus that declares `discovery` derives the names; one that does
+            // not is told the broker's, by hand.
+            if b.discovery.is_empty() {
+                v.push(Need {
+                    key: format!("mqtt.{}.broker", b.id),
+                    what: "the broker's name (never an address)",
+                    file: false,
+                });
+            }
             v.push(Need {
                 key: format!("mqtt.{}.username", b.id),
                 what: "this node's broker user",

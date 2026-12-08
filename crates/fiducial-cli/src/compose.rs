@@ -33,6 +33,7 @@
 //! every device's `up` topics and write its `down` topics. Grants a product
 //! stores beyond that are runtime data and are not enumerated here.
 
+mod discovery;
 mod space;
 
 use std::collections::BTreeSet;
@@ -71,6 +72,8 @@ pub struct Service {
     pub extra: String,
     pub command: Option<String>,
     pub labels: Vec<(String, String)>,
+    /// `network_mode: host`, for a service that must see the machine's LAN.
+    pub host_network: bool,
 }
 
 /// The facts the derivation reads, gathered once.
@@ -96,6 +99,8 @@ pub struct Plan {
     pub space: Option<space::SpacePlan>,
     /// The MQTT broker, when the topology declares one.
     pub broker: Option<Broker>,
+    /// How nodes find the broker, when a bus declares it.
+    pub discovery: Option<discovery::Discovery>,
     pub devices: Vec<String>,
     pub topics: Vec<(String, Direction)>,
 }
@@ -285,6 +290,7 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
             extra,
             command: None,
             labels: Vec::new(),
+            host_network: false,
         });
     }
 
@@ -311,6 +317,7 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
             extra: String::new(),
             command: None,
             labels: Vec::new(),
+            host_network: false,
         });
     }
     if ollama {
@@ -326,6 +333,7 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
             extra: String::new(),
             command: None,
             labels: Vec::new(),
+            host_network: false,
         });
     }
     for x in &d.services {
@@ -388,8 +396,20 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
                 extra: "      # Secret, never written here — set it in deploy/.env:\n      TUNNEL_TOKEN: ${TUNNEL_TOKEN}\n".into(),
                 command: Some("tunnel --no-autoupdate run".into()),
                 labels: vec![("fiducial.public-hosts".into(), public.join(","))],
+                host_network: false,
             });
         }
+    }
+
+    let lan = discovery::lan_hosts(config);
+    let discovery = discovery::plan(
+        config,
+        t.and_then(|t| t.bus.iter().find(|b| b.broker.is_some())),
+        &lan,
+        broker_port,
+    )?;
+    if let Some(dv) = &discovery {
+        services.extend(discovery::services(dv));
     }
 
     let devices = t
@@ -447,6 +467,7 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
         proxy_port,
         space,
         broker,
+        discovery,
         devices,
         topics,
     })
@@ -480,6 +501,7 @@ fn declared(x: &ComposeService) -> Service {
         extra,
         command: None,
         labels: Vec::new(),
+        host_network: false,
     }
 }
 
@@ -503,6 +525,9 @@ pub fn render_compose(p: &Plan) -> String {
             s.push_str(&format!("    platform: {pl}\n"));
         }
         s.push_str("    restart: unless-stopped\n");
+        if sv.host_network {
+            s.push_str("    network_mode: host\n");
+        }
         if !sv.ports.is_empty() {
             s.push_str("    ports:\n");
             for port in &sv.ports {
@@ -672,6 +697,36 @@ pub fn render_acl(p: &Plan) -> String {
 }
 
 /// Dispatch one output path to its renderer.
+/// The deployment id: `[deploy] deployment`, else the product slug.
+pub fn deployment_of(config: &Config) -> String {
+    discovery::deployment_of(config)
+}
+
+/// What discovery owes, by output name.
+pub fn discovery_outputs(p: &Plan) -> Vec<&'static str> {
+    let mut v = Vec::new();
+    if let Some(d) = &p.discovery {
+        if d.mdns.is_some() {
+            v.extend([discovery::AVAHI_CONF, discovery::AVAHI_SERVICE]);
+        }
+        if !d.dns.is_empty() {
+            v.push(discovery::DNS_SCRIPT);
+        }
+    }
+    v
+}
+
+fn render_discovery(p: &Plan, out: &str, f: fn(&discovery::Discovery) -> String) -> Result<String> {
+    let owed = discovery_outputs(p);
+    match (&p.discovery, owed.contains(&out)) {
+        (Some(d), true) => Ok(f(d)),
+        _ => bail!(
+            "fid-compose: output `{out}` is for a bus whose `discovery` lists the way that \
+             derives it; no [[bus]] does"
+        ),
+    }
+}
+
 pub fn render(p: &Plan, out: &str) -> Result<String> {
     let needs_broker = out.contains("mosquitto/");
     if needs_broker && p.broker.is_none() {
@@ -685,6 +740,9 @@ pub fn render(p: &Plan, out: &str) -> Result<String> {
         "deploy/Caddyfile" => render_caddyfile(p),
         "deploy/mosquitto/mosquitto.conf" => render_mosquitto_conf(p),
         "deploy/mosquitto/acl" => render_acl(p),
+        discovery::AVAHI_CONF => render_discovery(p, out, discovery::render_avahi_conf)?,
+        discovery::AVAHI_SERVICE => render_discovery(p, out, discovery::render_avahi_service)?,
+        discovery::DNS_SCRIPT => render_discovery(p, out, discovery::render_dns_script)?,
         other => bail!(
             "fid-compose: unknown output `{other}` (supported: {})",
             OUTPUTS.join(", ")
@@ -1078,5 +1136,112 @@ depends_on = ["db"]
             d.contains("SESSION_SECRET: ${SESSION_SECRET_SERVER}"),
             "{d}"
         );
+    }
+
+    fn with_discovery(list: &str) -> Topology {
+        toml::from_str(&SITE.replace(
+            "broker = \"server\"\n",
+            &format!("broker = \"server\"\ndiscovery = {list}\n"),
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn mdns_derives_an_avahi_service_that_leaves_the_hostname_alone() {
+        let p = plan(
+            &config(""),
+            Some(&with_discovery("[\"mdns\", \"last-known\"]")),
+        )
+        .unwrap();
+        let d = p.discovery.as_ref().unwrap();
+        assert_eq!(d.mdns.as_deref(), Some("building.local"));
+        assert!(d.dns.is_empty());
+        let c = render_compose(&p);
+        assert!(
+            c.contains("avahi:") && c.contains("network_mode: host"),
+            "{c}"
+        );
+        assert!(!c.contains("\n  dns:"), "{c}");
+        let conf = render(&p, "deploy/avahi/avahi-daemon.conf").unwrap();
+        assert!(conf.contains("host-name=building\n"), "{conf}");
+        let svc = render(&p, "deploy/avahi/mqtt.service").unwrap();
+        assert!(
+            svc.contains("_mqtt._tcp")
+                && svc.contains("<port>8883</port>")
+                && svc.contains("product=building")
+                && svc.contains("deployment=building"),
+            "{svc}"
+        );
+        // Nothing here is an address.
+        assert!(!svc.contains("192.") && !conf.contains("192."));
+        assert!(render(&p, "deploy/dns/update.sh").is_err());
+    }
+
+    #[test]
+    fn a_second_deployment_has_its_own_name() {
+        let t = with_discovery("[\"mdns\"]");
+        let p = plan(&config("\n[deploy]\ndeployment = \"school-b\"\n"), Some(&t)).unwrap();
+        let d = p.discovery.unwrap();
+        assert_eq!(d.mdns.as_deref(), Some("school-b-building.local"));
+        assert_eq!(d.deployment, "school-b");
+        let e = plan(&config("\n[deploy]\ndeployment = \"School B\"\n"), Some(&t))
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(e.contains("must be a DNS label"), "{e}");
+    }
+
+    #[test]
+    fn dns_keeps_the_lan_names_that_have_a_domain_and_needs_the_adapter() {
+        let hosts = "\n[hosts.lan]\nname = \"building.local\"\nreach = \"lan\"\n\n\
+            [hosts.dns]\nname = \"lan.building.example.com\"\nreach = \"lan\"\n\n\
+            [apps.server]\nframework = \"hono\"\n\n\
+            [[mounts]]\nhost = \"lan\"\npath = \"/\"\napp = \"server\"\n\n\
+            [[mounts]]\nhost = \"dns\"\npath = \"/\"\napp = \"server\"\n";
+        let t = with_discovery("[\"mdns\", \"dns\", \"last-known\"]");
+        let e = plan(&config(hosts), Some(&t)).err().unwrap().to_string();
+        assert!(e.contains("[adapters] dns is none"), "{e}");
+
+        let mut c = config(hosts);
+        c.adapters
+            .selected
+            .insert("dns".into(), "cloudflare".into());
+        let p = plan(&c, Some(&t)).unwrap();
+        let d = p.discovery.as_ref().unwrap();
+        assert_eq!(d.dns, vec!["lan.building.example.com".to_string()]);
+        let compose = render_compose(&p);
+        assert!(
+            compose.contains("CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN}"),
+            "{compose}"
+        );
+        let script = render(&p, "deploy/dns/update.sh").unwrap();
+        assert!(
+            script.contains("NAMES=\"lan.building.example.com\""),
+            "{script}"
+        );
+        assert!(!script.contains("building.local"), "{script}");
+
+        // No domain among the lan hosts: refused by name.
+        let e = plan(
+            &{
+                let mut c = config(&hosts.replace("lan.building.example.com", "x.local"));
+                c.adapters
+                    .selected
+                    .insert("dns".into(), "cloudflare".into());
+                c
+            },
+            Some(&t),
+        )
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(e.contains("has a domain name"), "{e}");
+    }
+
+    #[test]
+    fn last_known_alone_derives_nothing() {
+        let p = plan(&config(""), Some(&with_discovery("[\"last-known\"]"))).unwrap();
+        assert!(discovery_outputs(&p).is_empty());
+        assert!(!render_compose(&p).contains("avahi"));
     }
 }

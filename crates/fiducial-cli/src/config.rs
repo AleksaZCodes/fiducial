@@ -857,6 +857,11 @@ pub struct Deploy {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub broker_port: u16,
 
+    /// Which installation this is (`deploy = "compose"`): another school or a
+    /// test bench is one value. A DNS label; defaults to the product slug.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub deployment: String,
+
     /// Where the adapter writes the static assets it wants served.
     ///
     /// Only read for `shape = "sveltekit"` and `"nextjs"`, and defaulted to the adapter's own
@@ -1028,6 +1033,7 @@ impl Deploy {
             && self.https_port == 0
             && self.http_port == 0
             && self.broker_port == 0
+            && self.deployment.is_empty()
             && self.assets_directory.is_empty()
             && self.assets_binding.is_empty()
             && !self.observability
