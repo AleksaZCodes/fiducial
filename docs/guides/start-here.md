@@ -189,6 +189,7 @@ Capabilities
   database       not selected
   storage        not selected
   deploy         not selected
+  tunnel         not selected
   email          not selected
   newsletter     not selected
   errors         not selected

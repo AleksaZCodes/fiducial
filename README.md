@@ -314,6 +314,7 @@ until something actually asks.
 | `database` | Relational storage: queries, migrations, transactions | `none`, `d1`, `supabase`, `sqlite` | `neon`, `postgres` |
 | `storage` | Object storage: put, get, signed URLs | `none`, `r2`, `supabase-storage` | `s3` |
 | `deploy` | Where the product ships and how a release is promoted | `none`, `cloudflare`, `compose` | `vercel`, `fly` |
+| `tunnel` | How a self-hosted machine is reached from the internet, outbound only | `none`, `cloudflare` | `tailscale-funnel`, `frp` |
 | `email` | Transactional email: send, template, verify a domain | `none`, `resend` | `ses`, `cloudflare-email` |
 | `newsletter` | Subscriber list management: subscribe, unsubscribe, status | `none`, `resend` | — |
 | `errors` | Error tracking and diagnostics | `none` | `sentry`, `workers-analytics` |

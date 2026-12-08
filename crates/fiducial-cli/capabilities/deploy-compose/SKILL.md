@@ -69,6 +69,61 @@ refused off 443 and 80, because a public certificate is proven over them.
 certificate for it. A service declared twice, a `proxy` that names no service and
 a `depends_on` that names none are each refused by name.
 
+## Hosts and mounts on a self-hosted machine
+
+With `[hosts]` and `[[mounts]]` declared (the address space of the `deploy`
+capability), Compose derives **one Caddy site per host**, its mounts in the
+resolver's order: Caddy tries the most specific mount first, and the first
+whose path expression matches answers, which is the mount
+`address::Space::owner` picks (a test runs both over a corpus). A request path
+with a `.`, `..` or empty segment gets 400 rather than being normalised.
+
+```toml
+[adapters]
+deploy = "compose"
+tunnel = "cloudflare"          # none (default) | cloudflare
+
+[hosts.lan]
+name  = "shop.local"
+reach = "lan"                  # `tls internal`, on the local network
+[hosts.public]
+name  = "shop.example.com"
+reach = "public"               # reached through the tunnel
+
+[apps.web]
+framework = "astro"
+[apps.web.deploy]
+static_dir = "apps/web/dist"   # files, mounted into Caddy at /srv/web
+[apps.server]                  # a service: an app of a host node in topology.toml
+framework = "hono"
+trust     = "isolated"         # reads SESSION_SECRET_SERVER, not SESSION_SECRET
+
+[[mounts]]
+host = "lan"
+path = "/"
+app  = "web"
+[[mounts]]
+host = "lan"
+path = "/api"
+app  = "server"
+```
+
+A unit with `[apps.<name>.deploy] static_dir` is served as files; any other
+mounted unit must be a service and is reverse-proxied to `<name>:<port>`
+(`[apps.<name>.deploy] proxy_port`, default 8080). `APP_TRUST` tells a service
+whether it is `shared` or `isolated`.
+
+**Public ingress.** A `public` host needs a tunnel. `tunnel = "none"` (or none
+set) fails derive naming the host. `tunnel = "cloudflare"` adds a `cloudflared`
+service that publishes no port and reaches Caddy only; Caddy answers the public
+host in plain HTTP (the tunnel ends TLS) and the LAN host with its own CA. Create
+the tunnel in Cloudflare, point each public hostname at `http://caddy:80`, and put
+its token in `deploy/.env` as `TUNNEL_TOKEN`. The service's
+`fiducial.public-hosts` label records the hostnames this file expects, so adding
+or removing a public host changes that service and that host's site, and nothing
+else. **The broker is never tunnelled:** no Caddy site routes to it and
+`cloudflared` has no path to it; it listens on the local network's port alone.
+
 ## Serving the web app as a static export
 
 With `[deploy] static_dir = "apps/web/out"`, the web app is plain files and Caddy

@@ -44,5 +44,6 @@ libc       = { workspace = true }
 
 [dev-dependencies]
 tempfile          = { workspace = true }
+regex             = { workspace = true }
 walkdir           = { workspace = true }
 fiducial-protocol = { workspace = true }

@@ -116,6 +116,22 @@ impl Space {
             }
         }
         let provisioned_shared = self.provisioner().is_some_and(|u| u.trust == Trust::Shared);
+        // The same shared units on every host: each host is a whole copy of the
+        // product (a LAN name and a public name for one site), so no session
+        // crosses from one host to another and a host-only cookie is enough.
+        let mut sets: Vec<Vec<&String>> = bases
+            .values()
+            .map(|v| {
+                let mut v: Vec<&String> = v.iter().collect();
+                v.sort();
+                v.dedup();
+                v
+            })
+            .collect();
+        sets.dedup();
+        if !provisioned_shared && sets.len() == 1 {
+            return Ok(None);
+        }
         let distinct = bases.len() + usize::from(provisioned_shared);
         if distinct <= 1 {
             return Ok(None);
@@ -256,6 +272,19 @@ mod tests {
             s.policy("web").cookie_domain.as_deref(),
             Some("aleksa.works")
         );
+    }
+
+    #[test]
+    fn the_same_shared_units_on_unrelated_hosts_need_no_shared_cookie() {
+        // One site, two names: every host holds the whole product, so each
+        // keeps its own host-only session cookie.
+        let (s, p) = space(
+            "[hosts]\nlan = \"school.local\"\npublic = \"school.example.com\"\n[apps.web]\n[apps.server]\n\
+             [[mounts]]\nhost=\"lan\"\npath=\"/\"\napp=\"web\"\n[[mounts]]\nhost=\"lan\"\npath=\"/api\"\napp=\"server\"\n\
+             [[mounts]]\nhost=\"public\"\npath=\"/\"\napp=\"web\"\n[[mounts]]\nhost=\"public\"\npath=\"/api\"\napp=\"server\"\n",
+        );
+        assert!(p.is_empty(), "{p:?}");
+        assert_eq!(s.cookie_domain(), Ok(None));
     }
 
     #[test]

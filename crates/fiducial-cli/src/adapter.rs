@@ -83,6 +83,12 @@ pub static CONTRACTS: &[Contract] = &[
         candidates: &["vercel", "fly"],
     },
     Contract {
+        name: "tunnel",
+        description: "How a self-hosted machine is reached from the internet, outbound only",
+        implementations: &[NONE, "cloudflare"],
+        candidates: &["tailscale-funnel", "frp"],
+    },
+    Contract {
         name: "email",
         description: "Transactional email: send, template, verify a domain",
         implementations: &[NONE, "resend"],
