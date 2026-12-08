@@ -80,7 +80,7 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub apps: std::collections::BTreeMap<String, crate::apps::App>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub hosts: std::collections::BTreeMap<String, String>,
+    pub hosts: std::collections::BTreeMap<String, HostDecl>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mounts: Vec<crate::address::Mount>,
 
@@ -660,6 +660,53 @@ impl Identity {
     }
 }
 
+/// One entry of `[hosts]`: a plain name (`main = "example.com"`), or a table
+/// that also says how far the host is reached (`[hosts.lan] name = "…"`,
+/// `reach = "lan"`). The two forms mean the same when `reach` is left out.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum HostDecl {
+    Name(String),
+    Detail(HostDetail),
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HostDetail {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<Reach>,
+}
+
+/// How far a host is meant to be reached from.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Reach {
+    /// Served on the deploy target's own network, addressed by name, never by a
+    /// fixed IP address.
+    Lan,
+    /// Reachable from the internet: needs public ingress on a self-hosted target.
+    Public,
+}
+
+impl HostDecl {
+    pub fn name(&self) -> &str {
+        match self {
+            HostDecl::Name(n) => n,
+            HostDecl::Detail(d) => &d.name,
+        }
+    }
+
+    /// Public unless the host says otherwise: on Cloudflare every host is
+    /// public natively, and a plain string has always meant that.
+    pub fn reach(&self) -> Reach {
+        match self {
+            HostDecl::Name(_) => Reach::Public,
+            HostDecl::Detail(d) => d.reach.unwrap_or(Reach::Public),
+        }
+    }
+}
+
 /// `[deploy]` — what a deploy config needs that `[adapters]` cannot imply.
 ///
 /// The split is the whole point. Which bindings a Worker needs **is** derivable
@@ -800,6 +847,15 @@ pub struct Deploy {
     /// derived and are not listed here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub services: Vec<ComposeService>,
+
+    /// The host ports Caddy and the broker publish (`deploy = "compose"`), for a
+    /// machine that already holds 80 and 443. Defaults 443, 80 and 8883.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub https_port: u16,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub http_port: u16,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub broker_port: u16,
 
     /// Where the adapter writes the static assets it wants served.
     ///
@@ -959,6 +1015,24 @@ impl Deploy {
             && self.route.is_empty()
             && self.zones.is_empty()
             && self.shape.is_empty()
+            && !self.custom_domain
+            && self.workers_dev.is_none()
+            && self.host.is_empty()
+            && self.registry.is_empty()
+            && self.tls.is_empty()
+            && self.proxy.is_empty()
+            && self.proxy_port == 0
+            && self.static_dir.is_empty()
+            && self.api_prefix.is_empty()
+            && self.services.is_empty()
+            && self.https_port == 0
+            && self.http_port == 0
+            && self.broker_port == 0
+            && self.assets_directory.is_empty()
+            && self.assets_binding.is_empty()
+            && !self.observability
+            && self.d1_database_name.is_empty()
+            && self.compatibility_date.is_empty()
             && self.kv_namespaces.is_empty()
             && self.run_worker_first.is_empty()
             && self.durable_objects.is_empty()

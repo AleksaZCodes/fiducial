@@ -275,6 +275,15 @@ main   = "aleksa.works"
 gifts  = "from.aleksa.works"
 spaces = "*.aleksa.works"
 
+# A host is a string, or a table that also says how far it is reached.
+# `reach = "lan"` is served on the deploy target's own network, addressed by
+# name, never by a fixed IP; `"public"` (the default, and what a string means)
+# needs public ingress on a self-hosted target. On Cloudflare every host is
+# public natively.
+[hosts.school]
+name  = "school.local"
+reach = "lan"
+
 [apps.gift]
 framework = "astro"
 trust     = "isolated"

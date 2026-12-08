@@ -1,7 +1,7 @@
 site .agents/skills/fiducial-brand/SKILL.md 185ccc84642e4125730da8dc5a20f05e9c4b46d3727ba1e81fc57e148ac9618e
 site .agents/skills/fiducial-cms/SKILL.md c7748f4888db0d3f1dd8e2cb6b65ed97188a862bfa6a6d076e3747c0f5ee020c
 site .agents/skills/fiducial-content/SKILL.md 5cf378d5de6109174bd22e54dcea6776e0b8f3e300022c83ee51d27aaf0428d5
-site .agents/skills/fiducial-deploy/SKILL.md 70ef68c8878a76fdeb9b8461631f8d66ae22a451ae139141b987740ee448e251
+site .agents/skills/fiducial-deploy/SKILL.md 372cdc709b6332ab70329f3607f58f36103b8cbfe522295412bf3fd1b420c249
 site .agents/skills/fiducial-design/SKILL.md 325b85d615ea275e84e2b77280196d5c801227e435d52fbaa4bf3e9166859add
 site .agents/skills/fiducial-i18n/SKILL.md 75dfa58b3a09997fea364da3284e24bbcfce218d36e01da55c350566cb8a1622
 site .agents/skills/fiducial-legal/SKILL.md f40a8de46fb3a51bcc0b2ee13677c8f59991fb90d21dec6fbb75d411c6d0e6f8
@@ -14,7 +14,7 @@ site .claude/settings.json e9a3b4feb687d25017a247ec5efcd8e476b9ac36043cf21b27276
 site .claude/skills/fiducial-brand/SKILL.md 185ccc84642e4125730da8dc5a20f05e9c4b46d3727ba1e81fc57e148ac9618e
 site .claude/skills/fiducial-cms/SKILL.md c7748f4888db0d3f1dd8e2cb6b65ed97188a862bfa6a6d076e3747c0f5ee020c
 site .claude/skills/fiducial-content/SKILL.md 5cf378d5de6109174bd22e54dcea6776e0b8f3e300022c83ee51d27aaf0428d5
-site .claude/skills/fiducial-deploy/SKILL.md 70ef68c8878a76fdeb9b8461631f8d66ae22a451ae139141b987740ee448e251
+site .claude/skills/fiducial-deploy/SKILL.md 372cdc709b6332ab70329f3607f58f36103b8cbfe522295412bf3fd1b420c249
 site .claude/skills/fiducial-design/SKILL.md 325b85d615ea275e84e2b77280196d5c801227e435d52fbaa4bf3e9166859add
 site .claude/skills/fiducial-i18n/SKILL.md 75dfa58b3a09997fea364da3284e24bbcfce218d36e01da55c350566cb8a1622
 site .claude/skills/fiducial-legal/SKILL.md f40a8de46fb3a51bcc0b2ee13677c8f59991fb90d21dec6fbb75d411c6d0e6f8
@@ -139,7 +139,7 @@ site thesis.toml a22899b2703113785f6f8f75ee246903c6410ef3dc36058015afcb3f7599a7d
 site-docs .agents/skills/fiducial-brand/SKILL.md 185ccc84642e4125730da8dc5a20f05e9c4b46d3727ba1e81fc57e148ac9618e
 site-docs .agents/skills/fiducial-cms/SKILL.md c7748f4888db0d3f1dd8e2cb6b65ed97188a862bfa6a6d076e3747c0f5ee020c
 site-docs .agents/skills/fiducial-content/SKILL.md 5cf378d5de6109174bd22e54dcea6776e0b8f3e300022c83ee51d27aaf0428d5
-site-docs .agents/skills/fiducial-deploy/SKILL.md 70ef68c8878a76fdeb9b8461631f8d66ae22a451ae139141b987740ee448e251
+site-docs .agents/skills/fiducial-deploy/SKILL.md 372cdc709b6332ab70329f3607f58f36103b8cbfe522295412bf3fd1b420c249
 site-docs .agents/skills/fiducial-design/SKILL.md 325b85d615ea275e84e2b77280196d5c801227e435d52fbaa4bf3e9166859add
 site-docs .agents/skills/fiducial-i18n/SKILL.md 75dfa58b3a09997fea364da3284e24bbcfce218d36e01da55c350566cb8a1622
 site-docs .agents/skills/fiducial-legal/SKILL.md f40a8de46fb3a51bcc0b2ee13677c8f59991fb90d21dec6fbb75d411c6d0e6f8
@@ -152,7 +152,7 @@ site-docs .claude/settings.json e9a3b4feb687d25017a247ec5efcd8e476b9ac36043cf21b
 site-docs .claude/skills/fiducial-brand/SKILL.md 185ccc84642e4125730da8dc5a20f05e9c4b46d3727ba1e81fc57e148ac9618e
 site-docs .claude/skills/fiducial-cms/SKILL.md c7748f4888db0d3f1dd8e2cb6b65ed97188a862bfa6a6d076e3747c0f5ee020c
 site-docs .claude/skills/fiducial-content/SKILL.md 5cf378d5de6109174bd22e54dcea6776e0b8f3e300022c83ee51d27aaf0428d5
-site-docs .claude/skills/fiducial-deploy/SKILL.md 70ef68c8878a76fdeb9b8461631f8d66ae22a451ae139141b987740ee448e251
+site-docs .claude/skills/fiducial-deploy/SKILL.md 372cdc709b6332ab70329f3607f58f36103b8cbfe522295412bf3fd1b420c249
 site-docs .claude/skills/fiducial-design/SKILL.md 325b85d615ea275e84e2b77280196d5c801227e435d52fbaa4bf3e9166859add
 site-docs .claude/skills/fiducial-i18n/SKILL.md 75dfa58b3a09997fea364da3284e24bbcfce218d36e01da55c350566cb8a1622
 site-docs .claude/skills/fiducial-legal/SKILL.md f40a8de46fb3a51bcc0b2ee13677c8f59991fb90d21dec6fbb75d411c6d0e6f8
@@ -297,13 +297,13 @@ site-docs scripts/render-brand.mjs 4ce5aa31c1032e68d605edf3068c1c505ae7e9e29ccfe
 site-docs scripts/render-og.mjs 7aab88e6b1152bb9c76fd7c3719f145d92677281f0e9e7bd307310e349e992d7
 site-docs scripts/toml-lite.mjs 73f080b11ab476519e51b9bb46abcd193a9318d80f670710e60ddb7c4fa9fc63
 site-docs thesis.toml 43fa482d4883c62b277d878bb0fc9701a1007a08d051cbe4ae2dd8441f789258
-p-astro .agents/skills/fiducial-deploy/SKILL.md 70ef68c8878a76fdeb9b8461631f8d66ae22a451ae139141b987740ee448e251
+p-astro .agents/skills/fiducial-deploy/SKILL.md 372cdc709b6332ab70329f3607f58f36103b8cbfe522295412bf3fd1b420c249
 p-astro .agents/skills/fiducial-design/SKILL.md 325b85d615ea275e84e2b77280196d5c801227e435d52fbaa4bf3e9166859add
 p-astro .agents/skills/fiducial-web-astro/SKILL.md 54a15f0380363c54878d2696aac40636fe7febb83fff339b1e0469a80f43577f
 p-astro .claude/agents/fiducial-design.md ddb6138e57bd99619d30288b00e3a886eeea718c8bf6b2d4a9800922d9fd7865
 p-astro .claude/agents/fiducial-review.md ae064c091c8f6defb74420524077b9863b4e872a27fceecf5b207e496d2b5472
 p-astro .claude/settings.json e9a3b4feb687d25017a247ec5efcd8e476b9ac36043cf21b27276a662889cad6
-p-astro .claude/skills/fiducial-deploy/SKILL.md 70ef68c8878a76fdeb9b8461631f8d66ae22a451ae139141b987740ee448e251
+p-astro .claude/skills/fiducial-deploy/SKILL.md 372cdc709b6332ab70329f3607f58f36103b8cbfe522295412bf3fd1b420c249
 p-astro .claude/skills/fiducial-design/SKILL.md 325b85d615ea275e84e2b77280196d5c801227e435d52fbaa4bf3e9166859add
 p-astro .claude/skills/fiducial-web-astro/SKILL.md 54a15f0380363c54878d2696aac40636fe7febb83fff339b1e0469a80f43577f
 p-astro .fiducial/agent-skills.json 1ac1c8f0351f0480033182af3072d3576f8e65f6ad17caa32f485c345ad6cc6e
@@ -339,13 +339,13 @@ p-astro scripts/build-design-system.mjs b2d6ffc2e95b54d95a1669c8ce1657699f9a1528
 p-astro scripts/derive-logo.mjs acb2c04e24c314756e35497b6f8f3ce8992e1385735fafd950d580915be7dd90
 p-astro scripts/render-brand.mjs 4ce5aa31c1032e68d605edf3068c1c505ae7e9e29ccfe9a549dfd14946494945
 p-astro thesis.toml 9d47cb15f9988cde0a9f16fa0f6fb39c69fc7d0a76d402aa069d394ba96e1051
-p-next .agents/skills/fiducial-deploy/SKILL.md 70ef68c8878a76fdeb9b8461631f8d66ae22a451ae139141b987740ee448e251
+p-next .agents/skills/fiducial-deploy/SKILL.md 372cdc709b6332ab70329f3607f58f36103b8cbfe522295412bf3fd1b420c249
 p-next .agents/skills/fiducial-design/SKILL.md 325b85d615ea275e84e2b77280196d5c801227e435d52fbaa4bf3e9166859add
 p-next .agents/skills/fiducial-web-next/SKILL.md 78ff4a45d228624ef3301ef0ea2e5bd7f312b0a58c56cdd8a910da8c6a9682d9
 p-next .claude/agents/fiducial-design.md 36ebb877064095c1d92988058480fd9ac8ededa5d53e23156415c42c4b9a0a80
 p-next .claude/agents/fiducial-review.md 43366a8ea6d0b7966c9a25bd824ce9865c1fe3c830d2985a9b39c9964db9e0bd
 p-next .claude/settings.json e9a3b4feb687d25017a247ec5efcd8e476b9ac36043cf21b27276a662889cad6
-p-next .claude/skills/fiducial-deploy/SKILL.md 70ef68c8878a76fdeb9b8461631f8d66ae22a451ae139141b987740ee448e251
+p-next .claude/skills/fiducial-deploy/SKILL.md 372cdc709b6332ab70329f3607f58f36103b8cbfe522295412bf3fd1b420c249
 p-next .claude/skills/fiducial-design/SKILL.md 325b85d615ea275e84e2b77280196d5c801227e435d52fbaa4bf3e9166859add
 p-next .claude/skills/fiducial-web-next/SKILL.md 78ff4a45d228624ef3301ef0ea2e5bd7f312b0a58c56cdd8a910da8c6a9682d9
 p-next .fiducial/agent-skills.json 25f8243b661befc5b3a405510556211b779d783e60f0de4e3f7c357471563e5d

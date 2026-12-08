@@ -8,7 +8,7 @@ pub mod policy;
 pub mod render;
 pub mod routes;
 
-use crate::config::Config;
+use crate::config::{Config, Reach};
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Mount {
@@ -146,6 +146,7 @@ pub struct HostName {
     pub name: String,
     pub wildcard: bool,
     pub base: String,
+    pub reach: Reach,
 }
 
 impl HostName {
@@ -174,6 +175,7 @@ impl HostName {
             name,
             wildcard,
             base,
+            reach: Reach::Public,
         })
     }
 
@@ -300,6 +302,7 @@ impl Space {
                 name: domain.clone(),
                 wildcard: false,
                 base: domain,
+                reach: Reach::Public,
             });
             let mut hosts = BTreeMap::new();
             hosts.insert(DEFAULT_HOST.to_string(), host.clone());
@@ -321,10 +324,11 @@ impl Space {
 
         let mut hosts: BTreeMap<String, HostName> = BTreeMap::new();
         let mut by_name: BTreeMap<String, String> = BTreeMap::new();
-        for (id, name) in &cfg.hosts {
-            match HostName::parse(name) {
+        for (id, decl) in &cfg.hosts {
+            match HostName::parse(decl.name()) {
                 Err(e) => problems.push(format!("[hosts] {id}: {e}")),
-                Ok(h) => {
+                Ok(mut h) => {
+                    h.reach = decl.reach();
                     if let Some(first) = by_name.insert(h.name.clone(), id.clone()) {
                         problems.push(format!(
                             "[hosts] `{first}` and `{id}` both declare `{}`. A host is declared once.",
@@ -873,5 +877,39 @@ app = "spaces"
         assert_eq!(who(&s, "example.com", "/any/where"), "web");
         let s = space("[apps.site]\nframework = \"astro\"\n");
         assert_eq!(s.mounts[0].unit, "site");
+    }
+
+    #[test]
+    fn a_host_is_a_string_or_a_table_and_both_mean_public_without_reach() {
+        let cfg: Config = toml::from_str(
+            "[product]\nname = \"p\"\n[hosts]\nmain = \"example.com\"\n\
+             [hosts.lan]\nname = \"p.local\"\nreach = \"lan\"\n\
+             [hosts.plain]\nname = \"plain.example.com\"\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.hosts["main"].reach(), Reach::Public);
+        assert_eq!(cfg.hosts["plain"].reach(), Reach::Public);
+        assert_eq!(cfg.hosts["lan"].reach(), Reach::Lan);
+        assert_eq!(cfg.hosts["lan"].name(), "p.local");
+        let (space, _) = Space::from_config(&cfg);
+        assert_eq!(space.hosts["lan"].reach, Reach::Lan);
+        assert_eq!(space.hosts["main"].reach, Reach::Public);
+        // A table keeps its form when the file is written back.
+        let back = toml::to_string(&cfg).unwrap();
+        assert!(back.contains("reach = \"lan\""), "{back}");
+    }
+
+    #[test]
+    fn an_unknown_reach_is_refused() {
+        let e = toml::from_str::<Config>(
+            "[product]\nname = \"p\"\n[hosts.x]\nname = \"x.local\"\nreach = \"wide\"\n",
+        )
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(
+            e.contains("did not match any variant") || e.contains("wide"),
+            "{e}"
+        );
     }
 }
