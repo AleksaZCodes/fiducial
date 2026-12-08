@@ -72,6 +72,10 @@ pub struct Service {
 /// The facts the derivation reads, gathered once.
 pub struct Plan {
     pub product: String,
+    /// The host ports published for Caddy, so a machine that already holds 80
+    /// and 443 can run the stack beside it.
+    pub https_port: u16,
+    pub http_port: u16,
     pub host: String,
     pub acme: bool,
     /// `[security] hsts_preload`, applied to the HSTS header on a public domain.
@@ -144,6 +148,34 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
             "fid-compose: [deploy] tls = \"acme\" with host `{host}` — a `.local` name \
              cannot get a public certificate. Declare a public domain in [deploy] host, \
              or use tls = \"internal\"."
+        );
+    }
+
+    let https_port = if d.https_port == 0 { 443 } else { d.https_port };
+    let http_port = if d.http_port == 0 { 80 } else { d.http_port };
+    let broker_port = if d.broker_port == 0 {
+        8883
+    } else {
+        d.broker_port
+    };
+    for (a, an, b, bn) in [
+        (https_port, "https_port", http_port, "http_port"),
+        (https_port, "https_port", broker_port, "broker_port"),
+        (http_port, "http_port", broker_port, "broker_port"),
+    ] {
+        if a == b {
+            bail!(
+                "fid-compose: [deploy] {an} and {bn} are both {a}. One host port cannot be \
+                 published twice; give each its own."
+            );
+        }
+    }
+    if tls && (https_port != 443 || http_port != 80) {
+        bail!(
+            "fid-compose: [deploy] tls = \"acme\" with https_port = {https_port} and \
+             http_port = {http_port} — a public certificate is proven over ports 443 and 80 \
+             of the machine, which these do not publish. Keep 443 and 80, or use \
+             tls = \"internal\"."
         );
     }
 
@@ -236,7 +268,7 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
             name: "mosquitto".into(),
             image: "eclipse-mosquitto:2".into(),
             platform: None,
-            ports: vec!["8883:8883".into()],
+            ports: vec![format!("{broker_port}:8883")],
             environment: Vec::new(),
             volumes: vec![
                 "./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro".into(),
@@ -344,6 +376,8 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
     }
     Ok(Plan {
         product,
+        https_port,
+        http_port,
         host,
         acme: tls,
         preload: config.security.hsts_preload,
@@ -444,9 +478,10 @@ pub fn render_compose(p: &Plan) -> String {
             }
         }
     }
-    s.push_str(
-        "\n  caddy:\n    image: caddy:2\n    restart: unless-stopped\n    ports:\n      - \"80:80\"\n      - \"443:443\"\n    volumes:\n      - ./Caddyfile:/etc/caddy/Caddyfile:ro\n      - caddy-data:/data\n      - caddy-config:/config\n",
-    );
+    s.push_str(&format!(
+        "\n  caddy:\n    image: caddy:2\n    restart: unless-stopped\n    ports:\n      - \"{}:80\"\n      - \"{}:443\"\n    volumes:\n      - ./Caddyfile:/etc/caddy/Caddyfile:ro\n      - caddy-data:/data\n      - caddy-config:/config\n",
+        p.http_port, p.https_port
+    ));
     if let Some(dir) = &p.static_dir {
         // Relative to deploy/, where this file lives.
         s.push_str(&format!("      - ../{dir}:/srv/web:ro\n"));
@@ -470,7 +505,18 @@ pub fn render_caddyfile(p: &Plan) -> String {
     } else {
         "    tls internal\n"
     };
-    let mut s = format!("# {HEADER}\n{} {{\n{tls}    encode zstd gzip\n", p.host);
+    let mut s = format!("# {HEADER}\n");
+    if p.https_port != 443 {
+        // Caddy listens on 443 inside its container; the machine publishes it
+        // elsewhere. Its own redirect would send people to 443, so it is
+        // replaced by one that names the published port.
+        s.push_str(&format!(
+            "{{\n    auto_https disable_redirects\n}}\n\nhttp://{host} {{\n    redir https://{host}:{port}{{uri}} permanent\n}}\n\n",
+            host = p.host,
+            port = p.https_port
+        ));
+    }
+    s.push_str(&format!("{} {{\n{tls}    encode zstd gzip\n", p.host));
     if p.static_dir.is_none() {
         s.push_str(&format!(
             "    reverse_proxy {}:{}\n}}\n",
@@ -769,5 +815,58 @@ depends_on = ["db"]
         .unwrap();
         let e = plan(&cfg, Some(&site())).err().unwrap().to_string();
         assert!(e.contains("cannot get a public certificate"), "{e}");
+    }
+
+    #[test]
+    fn the_published_ports_are_declarable_and_default_to_the_usual_ones() {
+        let d = render_compose(&plan(&config(""), None).unwrap());
+        assert!(d.contains("\"80:80\"") && d.contains("\"443:443\""), "{d}");
+        let cfg = config("\n[deploy]\nhttps_port = 8443\nhttp_port = 8080\nbroker_port = 8884\n");
+        let p = plan(&cfg, Some(&site())).unwrap();
+        let d = render_compose(&p);
+        assert!(
+            d.contains("\"8080:80\"") && d.contains("\"8443:443\""),
+            "{d}"
+        );
+        assert!(
+            d.contains("\"8884:8883\""),
+            "the broker keeps 8883 inside: {d}"
+        );
+        // Caddy's own redirect would name 443, so it is replaced.
+        let c = render_caddyfile(&p);
+        assert!(c.contains("auto_https disable_redirects"), "{c}");
+        assert!(
+            c.contains("redir https://building.local:8443{uri} permanent"),
+            "{c}"
+        );
+        assert!(!render_caddyfile(&plan(&config(""), None).unwrap()).contains("disable_redirects"));
+    }
+
+    #[test]
+    fn two_equal_ports_and_a_public_certificate_off_443_are_refused() {
+        let e = plan(
+            &config("\n[deploy]\nhttps_port = 8443\nhttp_port = 8443\n"),
+            None,
+        )
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(e.contains("https_port and http_port are both 8443"), "{e}");
+        let e = plan(&config("\n[deploy]\nbroker_port = 80\n"), None)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(e.contains("http_port and broker_port are both 80"), "{e}");
+        let e = plan(
+            &config("\n[deploy]\ntls = \"acme\"\nhost = \"example.com\"\nhttps_port = 8443\n"),
+            None,
+        )
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(
+            e.contains("public certificate is proven over ports 443 and 80"),
+            "{e}"
+        );
     }
 }

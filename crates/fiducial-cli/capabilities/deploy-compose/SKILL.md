@@ -51,6 +51,20 @@ secrets     = ["POSTGRES_PASSWORD"]                  # written as ${POSTGRES_PAS
 healthcheck = "pg_isready -U postgres"
 ```
 
+A machine that already holds 80 and 443 runs the stack beside them on ports it
+declares:
+
+```toml
+[deploy]
+https_port  = 8443    # Caddy, default 443
+http_port   = 8080    # Caddy's plain port, default 80
+broker_port = 8883    # the broker, default 8883
+```
+
+Two equal ports are refused. Off 443, Caddy's own redirect would send people to
+443, so the Caddyfile carries one that names `https_port`; `tls = "acme"` is
+refused off 443 and 80, because a public certificate is proven over them.
+
 `tls = "acme"` with a `.local` host is refused: nothing can issue a public
 certificate for it. A service declared twice, a `proxy` that names no service and
 a `depends_on` that names none are each refused by name.

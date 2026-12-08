@@ -127,3 +127,18 @@ app  = "gift-engine"
 
 Named path parameters, proxying a unit through another beyond the generated
 dispatcher, per-mount cache policy, edge placement, runtime tuning.
+
+## Extended for self-hosted targets (0.57.0 onward)
+
+Shipped in pieces, each its own release:
+
+- **0.57.0** — `reach` on a host (`[hosts.<id>] name = "…"`, `reach = "lan" |
+  "public"`; a plain string stays a string and means `public`), and the compose
+  adapter's published ports `[deploy] https_port`, `http_port`, `broker_port`
+  (defaults 443, 80, 8883; two equal are refused; `tls = "acme"` is refused off
+  443 and 80). Off 443 the derived Caddyfile carries its own redirect naming the
+  published port, because Caddy's would name 443. `scripts/verify-compose.sh`
+  runs the stack on 8080/8443/8883 beside a container holding 80 and 443.
+  `Deploy::is_empty` now counts the self-hosted fields too: a product whose
+  `[deploy]` held only `host` or `tls` lost the whole block when `fid` wrote
+  `fiducial.toml` back.
