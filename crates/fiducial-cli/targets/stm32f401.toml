@@ -27,3 +27,16 @@ adc_input_max_v = 3.3
 radios          = []
 gpio_max_ma     = 25
 native_usb      = true
+
+[flasher.swd]
+tool      = "probe-rs"
+chip      = "STM32F401RETx"
+flash     = ["download", "--chip", "{chip}", "{binary}"]
+monitor   = ["attach", "--chip", "{chip}", "{binary}"]
+provision = ["download", "--chip", "{chip}", "--binary-format", "bin", "--base-address", "{address}", "{file}"]
+
+# Sector 7, the last of the F401RE's 512 KiB (an erase takes the whole sector).
+[config]
+offset     = 0x60000
+size       = 0x20000
+flash_base = 0x08000000

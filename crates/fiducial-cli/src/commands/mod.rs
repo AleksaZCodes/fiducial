@@ -9,6 +9,7 @@ pub mod declare;
 pub mod derive;
 pub mod design;
 pub mod dev;
+pub mod device;
 pub mod docs;
 pub mod doctor;
 pub mod graph;

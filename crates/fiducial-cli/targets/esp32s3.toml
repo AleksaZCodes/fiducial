@@ -31,3 +31,23 @@ adc_input_max_v = 3.3
 radios          = ["wifi", "ble"]
 gpio_max_ma     = 40
 native_usb      = true
+
+# How this chip is flashed and read. Both ways of connecting an ESP board reach
+# the same serial port; the arguments are `espflash`'s.
+[flasher.native-usb]
+tool      = "espflash"
+flash     = ["flash", "--port", "{port}", "{binary}"]
+monitor   = ["monitor", "--port", "{port}"]
+provision = ["write-bin", "--port", "{port}", "{address}", "{file}"]
+
+[flasher.uart-bridge]
+tool      = "espflash"
+flash     = ["flash", "--port", "{port}", "{binary}"]
+monitor   = ["monitor", "--port", "{port}"]
+provision = ["write-bin", "--port", "{port}", "{address}", "{file}"]
+
+# The last 4 KiB sector of the smallest flash this part ships with (4 MiB), so a
+# larger flash leaves it where it was. A runtime keeps its image out of it.
+[config]
+offset = 0x3FF000
+size   = 0x1000

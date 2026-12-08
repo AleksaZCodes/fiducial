@@ -194,7 +194,7 @@ Read before building, as the step required.
 | A | Target rows as data (`targets/*.toml`, product override in `firmware/targets/`), boards naming target and connection, the checks that read them | 0.53.0 |
 | B | `fiducial-board` trait crate, its `fiducial-sim` implementation, the program layout, `no-chip-in-program`, `fid test firmware` | 0.54.0 |
 | C | Derived build units and runners by toolchain group, the CI matrix, `fid build`, `fid doctor` | 0.55.0 |
-| D | `fid flash`, `fid monitor`, `fid provision` with the target's flasher and the board's connection | |
+| D | `fid flash`, `fid monitor`, `fid provision` with the target's flasher and the board's connection | 0.56.0 |
 | E | Runtimes `embassy` and `esp-idf` as capabilities with target predicates; `fid add firmware <runtime|target>` | |
 
 ## Shipped in part A
@@ -265,3 +265,33 @@ Departures from the text above, decided while building:
 - **The CI workflow is the matrix.** `fid build --matrix` prints one JSON entry
   per toolchain group; a derived workflow file that consumes it is part E's,
   with the `esp-idf` group.
+
+## Shipped in part D
+
+Target rows carry `[flasher.<connection>]` and `[config]`; `fid flash`,
+`fid monitor` and `fid provision` expand the row's templates for the board's
+connection. The config region's layout is `fiducial_board::config`, which the
+CLI writes and a node reads (`no_std`, versioned, CRC-checked, erased flash is
+`Blank`).
+
+Departures and limits:
+
+- **Tool flags are written from each tool's documentation, not run against a
+  tool.** The harness test puts fake `espflash`, `picotool` and `probe-rs` on
+  `PATH` and proves the right tool gets the right arguments and the right bytes.
+  Whether those arguments are accepted by the installed tool is the hardware
+  check (BOOTSTRAP step 5L); a wrong flag is a one-line edit to a target row,
+  never to code.
+- **One flasher per connection, not per target.** An RP2040 on USB is flashed by
+  `picotool` and carries no log; on an SWD probe `probe-rs` does all three. A
+  `monitor` template is optional for that reason.
+- **Config regions are the last sector of the smallest flash the part ships
+  with** (ESP32: 4 MiB; Pico: 2 MiB; F401RE: sector 7). A runtime must keep its
+  image and partition table out of them; that is part E's linker and partition
+  contract.
+- **`fid flash` without `--binary` stops** until a runtime links an entry point
+  (part E): a runner is a library today, and the command says so.
+- **Secrets never touch the repository.** Values come from flags, files or
+  `FID_PROVISION_<KEY>`; the region reaches the tool through a `0600` temporary
+  file removed afterwards, and no command prints a value. A `--out` file holds
+  credentials and is the user's to keep out of version control.

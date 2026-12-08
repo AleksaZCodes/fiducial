@@ -1,0 +1,249 @@
+//! `fid flash`, `fid monitor`, `fid provision` — a node on a real board.
+//!
+//! The target's row says which tool serves the board's connection; this builds
+//! the command from it and runs it. `--dry-run` prints the command instead.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{bail, Context, Result};
+
+use crate::config::Config;
+use crate::firmware::{self, Unit};
+use crate::flash::{self, Action, Vars};
+use crate::targets::Target;
+
+pub struct Common<'a> {
+    pub node: &'a str,
+    pub port: Option<String>,
+    pub binary: Option<String>,
+    pub dry_run: bool,
+}
+
+pub struct ProvisionOptions<'a> {
+    pub common: Common<'a>,
+    pub deployment: String,
+    pub set: Vec<String>,
+    pub file: Vec<String>,
+    pub out: Option<String>,
+}
+
+/// What a node runs on: its unit, its target row and how the board connects.
+struct Resolved {
+    root: PathBuf,
+    unit: Unit,
+    group: String,
+    target: Target,
+    connection: String,
+    topology: crate::topology::Topology,
+}
+
+fn resolve(node: &str) -> Result<Resolved> {
+    let cwd = std::env::current_dir().context("getting current directory")?;
+    let root = Config::find_root(&cwd)?;
+    let (groups, targets) = firmware::plan(&root)?;
+    let Some((g, u)) = groups
+        .iter()
+        .flat_map(|g| g.units.iter().map(move |u| (g, u)))
+        .find(|(_, u)| u.nodes.iter().any(|n| n == node))
+    else {
+        bail!("`{node}` is not a node that runs a firmware program on a board (`fid build --list` shows them)");
+    };
+    let mods = crate::modules::library(&root)?;
+    let connection = mods
+        .get(&u.board)
+        .and_then(|m| m.connection.clone())
+        .with_context(|| {
+            format!(
+                "board `{}` says no `connection`: it must, to be flashed",
+                u.board
+            )
+        })?;
+    let topology = crate::topology::load(&root, crate::topology::DECLARATION)?;
+    Ok(Resolved {
+        group: g.name.clone(),
+        unit: u.clone(),
+        target: targets[&u.target].clone(),
+        root,
+        connection,
+        topology,
+    })
+}
+
+/// The linked image: where `fid build` leaves it, unless one is given.
+fn binary_of(r: &Resolved, given: &Option<String>) -> Option<String> {
+    given.clone().or_else(|| {
+        let p = r
+            .root
+            .join(firmware::BUILD_DIR)
+            .join(&r.group)
+            .join("target")
+            .join(&r.target.toolchain.triple)
+            .join("release")
+            .join(&r.unit.name);
+        p.exists().then(|| p.display().to_string())
+    })
+}
+
+fn run_tool(tool: &str, args: &[String], dry: bool) -> Result<()> {
+    println!("  $ {tool} {}", args.join(" "));
+    if dry {
+        return Ok(());
+    }
+    let status = Command::new(tool).args(args).status().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            anyhow::anyhow!(
+                "`{tool}` is not installed on this machine (see its project's install page)"
+            )
+        } else {
+            anyhow::anyhow!("running {tool}: {e}")
+        }
+    })?;
+    if !status.success() {
+        bail!("{tool} failed ({status})");
+    }
+    Ok(())
+}
+
+pub fn flash(c: Common) -> Result<()> {
+    let r = resolve(c.node)?;
+    println!(
+        "✦ fid flash {} — unit {} on {} via {}",
+        c.node, r.unit.name, r.unit.board, r.connection
+    );
+    let binary = match &c.binary {
+        Some(b) => Some(b.clone()),
+        None => {
+            // Build first, as the unit says: then look for the image.
+            crate::commands::build::run(crate::commands::build::Options {
+                what: Some(c.node),
+                list: false,
+                matrix: false,
+                check: false,
+                setup: false,
+            })?;
+            binary_of(&r, &None)
+        }
+    };
+    let Some(binary) = binary else {
+        bail!(
+            "`fid build` left no linked image for unit {}: the runner is a library until a runtime supplies the entry point. Pass one with --binary",
+            r.unit.name
+        );
+    };
+    let vars = Vars {
+        port: c.port,
+        binary: Some(binary),
+        file: None,
+    };
+    let (tool, args) = flash::command(&r.target, &r.connection, Action::Flash, &vars)?;
+    run_tool(&tool, &args, c.dry_run)
+}
+
+pub fn monitor(c: Common) -> Result<()> {
+    let r = resolve(c.node)?;
+    println!(
+        "✦ fid monitor {} — {} via {}",
+        c.node, r.unit.board, r.connection
+    );
+    let vars = Vars {
+        port: c.port,
+        binary: binary_of(&r, &c.binary),
+        file: None,
+    };
+    let (tool, args) = flash::command(&r.target, &r.connection, Action::Monitor, &vars)?;
+    run_tool(&tool, &args, c.dry_run)
+}
+
+pub fn provision(o: ProvisionOptions) -> Result<()> {
+    let c = &o.common;
+    let r = resolve(c.node)?;
+    let node = r
+        .topology
+        .node
+        .iter()
+        .find(|n| n.id == c.node)
+        .context("node vanished from the topology")?;
+    let region = r
+        .target
+        .config
+        .as_ref()
+        .with_context(|| format!("target `{}` has no config region", r.target.id))?;
+    let radios = r.target.facts.radios.iter().map(String::as_str).collect();
+    let needs = flash::needs(&r.topology, node, &radios);
+    let given = flash::gather(&needs, &o.set, &o.file, &|k| std::env::var(k).ok())?;
+
+    let cfg = Config::load(&r.root.join(crate::config::CONFIG_FILE))?;
+    let mut entries: Vec<(String, Vec<u8>)> = vec![
+        (
+            fiducial_board::config::KEY_DEVICE.into(),
+            flash::device_id(&o.deployment, c.node).to_vec(),
+        ),
+        (
+            fiducial_board::config::KEY_PRODUCT.into(),
+            cfg.product.name.clone().into_bytes(),
+        ),
+        (
+            fiducial_board::config::KEY_DEPLOYMENT.into(),
+            o.deployment.clone().into_bytes(),
+        ),
+    ];
+    for n in &needs {
+        entries.push((n.key.clone(), given[&n.key].clone()));
+    }
+    let bytes = flash::region_bytes(&entries, region.size)?;
+    println!(
+        "✦ fid provision {} — {} value(s), {} byte region at 0x{:X}",
+        c.node,
+        entries.len(),
+        bytes.len(),
+        region.flash_base + region.offset
+    );
+    if let Some(out) = &o.out {
+        std::fs::write(out, &bytes)?;
+        println!("  wrote {out} (it holds credentials: keep it out of the repository)");
+        return Ok(());
+    }
+
+    // The region holds credentials, so it lives in a private file only as long
+    // as the tool needs it.
+    let dir = tempfile_dir()?;
+    let path = dir.join("config.bin");
+    write_private(&path, &bytes)?;
+    let vars = Vars {
+        port: c.port.clone(),
+        binary: None,
+        file: Some(path.display().to_string()),
+    };
+    let result = flash::command(&r.target, &r.connection, Action::Provision, &vars)
+        .and_then(|(tool, args)| run_tool(&tool, &args, c.dry_run));
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+fn tempfile_dir() -> Result<PathBuf> {
+    let d = std::env::temp_dir().join(format!("fid-provision-{}", std::process::id()));
+    std::fs::create_dir_all(&d)?;
+    Ok(d)
+}
+
+fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        f.write_all(bytes)?;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, bytes)?;
+        Ok(())
+    }
+}

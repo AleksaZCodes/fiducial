@@ -42,7 +42,51 @@ pub struct Target {
     pub hal: BTreeMap<String, Hal>,
     pub memory: Memory,
     pub facts: Facts,
+    /// How a board of this target is flashed and read, per way it connects.
+    #[serde(default)]
+    pub flasher: BTreeMap<String, Flasher>,
+    /// Where `fid provision` writes a node's identity.
+    #[serde(default)]
+    pub config: Option<ConfigRegion>,
 }
+
+/// The flasher a connection uses, and the arguments it is given.
+///
+/// An argument is a template. The placeholders are `{port}` (the serial port),
+/// `{binary}` (the linked image), `{file}` (the config region to write),
+/// `{offset}` and `{address}` (where the region is: from the start of flash, and
+/// absolute) and `{chip}`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Flasher {
+    /// The program on the developer's machine: one of [`FLASH_TOOLS`].
+    pub tool: String,
+    /// The chip name the tool knows this part by, where it needs one.
+    #[serde(default)]
+    pub chip: Option<String>,
+    pub flash: Vec<String>,
+    /// Absent when this connection carries no log.
+    #[serde(default)]
+    pub monitor: Option<Vec<String>>,
+    pub provision: Vec<String>,
+}
+
+/// The flash region provisioning writes, which a runtime reserves.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigRegion {
+    /// Bytes from the start of flash.
+    pub offset: u32,
+    pub size: u32,
+    /// Where flash starts in the address map (0 where a tool wants an offset).
+    #[serde(default)]
+    pub flash_base: u32,
+}
+
+/// The programs `fid flash`, `monitor` and `provision` may run.
+pub const FLASH_TOOLS: &[&str] = &["espflash", "probe-rs", "picotool"];
+
+const PLACEHOLDERS: &[&str] = &["port", "binary", "file", "offset", "address", "chip"];
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -195,8 +239,79 @@ impl Target {
         if self.facts.gpio_max_ma.is_some_and(|m| m <= 0.0) {
             out.push("facts.gpio_max_ma is not above 0".into());
         }
+        out.extend(self.flasher_problems());
         out
     }
+}
+
+impl Target {
+    fn flasher_problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (conn, f) in &self.flasher {
+            if !crate::modules::CONNECTIONS.contains(&conn.as_str()) {
+                out.push(format!(
+                    "flasher.{conn}: not a connection ({})",
+                    crate::modules::CONNECTIONS.join(", ")
+                ));
+            }
+            if !FLASH_TOOLS.contains(&f.tool.as_str()) {
+                out.push(format!(
+                    "flasher.{conn}: tool `{}` is not one of {}",
+                    f.tool,
+                    FLASH_TOOLS.join(", ")
+                ));
+            }
+            let mut lists = vec![
+                ("flash", &f.flash, "{binary}"),
+                ("provision", &f.provision, "{file}"),
+            ];
+            if let Some(m) = &f.monitor {
+                lists.push(("monitor", m, ""));
+            }
+            for (what, args, must) in lists {
+                if !must.is_empty() && !args.iter().any(|a| a.contains(must)) {
+                    out.push(format!("flasher.{conn}.{what}: no argument uses {must}"));
+                }
+                for a in args {
+                    for p in placeholders(a) {
+                        if !PLACEHOLDERS.contains(&p) {
+                            out.push(format!(
+                                "flasher.{conn}.{what}: unknown placeholder {{{p}}}"
+                            ));
+                        }
+                        if p == "chip" && f.chip.is_none() {
+                            out.push(format!(
+                                "flasher.{conn}.{what}: uses {{chip}} but names no `chip`"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        match &self.config {
+            None if !self.flasher.is_empty() => {
+                out.push("a flasher needs a [config] region for `fid provision`".into())
+            }
+            Some(c) if c.size < 64 => out.push("config.size is under 64 bytes".into()),
+            Some(c) if c.offset.checked_add(c.size).is_none() => {
+                out.push("config.offset + size overflows".into())
+            }
+            _ => {}
+        }
+        out
+    }
+}
+
+/// The `{name}` placeholders in a template argument.
+pub fn placeholders(arg: &str) -> Vec<&str> {
+    let mut v = Vec::new();
+    let mut rest = arg;
+    while let Some(i) = rest.find('{') {
+        let Some(j) = rest[i..].find('}') else { break };
+        v.push(&rest[i + 1..i + j]);
+        rest = &rest[i + j + 1..];
+    }
+    v
 }
 
 /// Every radio any target in the library carries: the interface names that

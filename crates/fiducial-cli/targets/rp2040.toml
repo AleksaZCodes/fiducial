@@ -27,3 +27,23 @@ adc_input_max_v = 3.3
 radios          = []
 gpio_max_ma     = 12
 native_usb      = true
+
+# Over USB the part is flashed by its boot ROM (`picotool`) and has no log on
+# that cable; on an SWD probe `probe-rs` does all three.
+[flasher.native-usb]
+tool      = "picotool"
+flash     = ["load", "-x", "{binary}"]
+provision = ["load", "-o", "{address}", "{file}"]
+
+[flasher.swd]
+tool      = "probe-rs"
+chip      = "RP2040"
+flash     = ["download", "--chip", "{chip}", "{binary}"]
+monitor   = ["attach", "--chip", "{chip}", "{binary}"]
+provision = ["download", "--chip", "{chip}", "--binary-format", "bin", "--base-address", "{address}", "{file}"]
+
+# The last 4 KiB sector of the Pico's 2 MiB flash. Flash starts at 0x1000_0000.
+[config]
+offset     = 0x1FF000
+size       = 0x1000
+flash_base = 0x10000000

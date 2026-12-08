@@ -16,6 +16,7 @@ mod context;
 mod design;
 mod devices;
 mod firmware;
+mod flash;
 mod gate;
 mod guard;
 mod hardware;
@@ -955,6 +956,9 @@ EXIT CODES
     Build {
         /// A node id or a program name (default: every unit)
         what: Option<String>,
+        /// Every unit (the default; accepted so a command line can say so)
+        #[arg(long, conflicts_with = "what")]
+        all: bool,
         /// List the units and their toolchain groups, build nothing
         #[arg(long)]
         list: bool,
@@ -967,6 +971,64 @@ EXIT CODES
         /// Install the toolchains and targets the units need
         #[arg(long)]
         setup: bool,
+    },
+
+    /// Build a node's firmware and write it to its board
+    ///
+    /// The target's row says which tool serves the board's connection
+    /// (`espflash`, `picotool`, `probe-rs`) and with which arguments.
+    Flash {
+        /// The node
+        node: String,
+        /// The serial port, where the connection uses one
+        #[arg(long)]
+        port: Option<String>,
+        /// A linked image to write instead of building one
+        #[arg(long)]
+        binary: Option<String>,
+        /// Print the command instead of running it
+        #[arg(long)]
+        dry_run: bool,
+    },
+
+    /// Read a node's log over its board's connection
+    Monitor {
+        /// The node
+        node: String,
+        #[arg(long)]
+        port: Option<String>,
+        #[arg(long)]
+        binary: Option<String>,
+        #[arg(long)]
+        dry_run: bool,
+    },
+
+    /// Write a node's identity into its board's config region
+    ///
+    /// What goes in follows from the node's interfaces and buses: Wi-Fi
+    /// credentials for a `wifi` interface; broker name, user, password and CA for
+    /// each MQTT bus it joins. Values come from `--set`, `--file` or
+    /// `FID_PROVISION_<KEY>`; nothing is read from the repository. The device
+    /// id is derived from the deployment and the node, so it can be recomputed.
+    Provision {
+        /// The node
+        node: String,
+        /// The deployment this node belongs to
+        #[arg(long)]
+        deployment: String,
+        /// A value, as key=value (repeatable)
+        #[arg(long = "set")]
+        set: Vec<String>,
+        /// A value read from a file, as key=path (repeatable)
+        #[arg(long = "file")]
+        file: Vec<String>,
+        #[arg(long)]
+        port: Option<String>,
+        /// Write the region to this file instead of flashing it
+        #[arg(long)]
+        out: Option<String>,
+        #[arg(long)]
+        dry_run: bool,
     },
 
     /// Run something on the host: `fid test firmware`
@@ -1176,6 +1238,7 @@ fn main() -> Result<()> {
         Commands::Doctor => commands::doctor::run(),
         Commands::Build {
             what,
+            all: _,
             list,
             matrix,
             check,
@@ -1186,6 +1249,48 @@ fn main() -> Result<()> {
             matrix,
             check,
             setup,
+        }),
+        Commands::Flash {
+            node,
+            port,
+            binary,
+            dry_run,
+        } => commands::device::flash(commands::device::Common {
+            node: &node,
+            port,
+            binary,
+            dry_run,
+        }),
+        Commands::Monitor {
+            node,
+            port,
+            binary,
+            dry_run,
+        } => commands::device::monitor(commands::device::Common {
+            node: &node,
+            port,
+            binary,
+            dry_run,
+        }),
+        Commands::Provision {
+            node,
+            deployment,
+            set,
+            file,
+            port,
+            out,
+            dry_run,
+        } => commands::device::provision(commands::device::ProvisionOptions {
+            common: commands::device::Common {
+                node: &node,
+                port,
+                binary: None,
+                dry_run,
+            },
+            deployment,
+            set,
+            file,
+            out,
         }),
         Commands::Test(TestCmd::Firmware { program }) => {
             commands::test::firmware(program.as_deref())
