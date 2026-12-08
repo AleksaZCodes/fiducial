@@ -37,6 +37,8 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod config;
+
 pub use embedded_hal;
 pub use embedded_hal_async;
 pub use embedded_io_async;

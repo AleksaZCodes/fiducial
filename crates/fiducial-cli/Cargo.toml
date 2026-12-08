@@ -34,6 +34,8 @@ fiducial-geometry = { workspace = true, features = ["std"] }
 fiducial-mesh     = { workspace = true, features = ["std"] }
 fiducial-protocol = { workspace = true, features = ["std"] }
 rusqlite   = { workspace = true }
+# The config region layout, shared with the firmware that reads it.
+fiducial-board = { workspace = true, features = ["std"] }
 schemars   = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]

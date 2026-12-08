@@ -221,7 +221,7 @@ pub fn library(root: &Path) -> Result<BTreeMap<String, ModuleDef>> {
 }
 
 /// How a board is flashed and read.
-const CONNECTIONS: &[&str] = &["native-usb", "uart-bridge", "swd"];
+pub const CONNECTIONS: &[&str] = &["native-usb", "uart-bridge", "swd"];
 
 pub const PRODUCT_MODULES: &str = "hardware/modules";
 

@@ -67,9 +67,27 @@ toolchain, since Cargo cannot mix them: each group is a workspace under
 `rust-toolchain.toml` and a runner crate per unit. `fid doctor` names a missing
 toolchain and the command that installs it.
 
+## Flash, read the log, provision
+
+```sh
+fid flash node_a --port /dev/ttyACM0       # build, then write with the board's tool
+fid monitor node_a --port /dev/ttyACM0     # the log, where the connection carries one
+fid provision node_a --deployment d1 \
+    --set wifi.ssid=… --set wifi.password=… # the node's identity, into its config region
+```
+
+The board's `connection` (`native-usb`, `uart-bridge`, `swd`) and its target's
+`[flasher.<connection>]` row pick the tool and its arguments; nothing in the
+command names a board. `--dry-run` prints the command. `fid provision` derives
+what a node needs from its interfaces and buses and names anything missing with
+the flag and the `FID_PROVISION_<KEY>` variable that supplies it. Credentials
+are never read from the repository, never printed, and the region reaches the
+tool through a private temporary file. The node reads the region with
+`fiducial_board::config::Config::parse`.
+
 ## Not here yet
 
 The network stack for a node with an IP interface comes with the runtimes, and
 so does the runner's bring-up: for now a runner proves the program compiles for
-the target. `fid flash` comes with a later part of
-`docs/specs/2026-12-07-one-program-many-targets.md`.
+the target, and `fid flash` needs `--binary` until a runtime links one
+(`docs/specs/2026-12-07-one-program-many-targets.md`, part E).

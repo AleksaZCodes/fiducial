@@ -156,3 +156,227 @@ fn the_sample_program_compiles_for_a_chip_target() {
         std::fs::read_to_string(ws.join("example-rp2040-raspberry-pi-pico/src/lib.rs")).unwrap();
     assert!(runner.contains("pub use program_example::run;"), "{runner}");
 }
+
+/// A fake `espflash`/`picotool` that records its arguments, and the last
+/// argument's contents when it is a file.
+fn harness(tmp: &Path) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = tmp.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let rec = tmp.join("rec");
+    for tool in ["espflash", "picotool", "probe-rs"] {
+        let p = bin.join(tool);
+        std::fs::write(
+            &p,
+            format!(
+                "#!/bin/sh\necho \"{tool} $*\" > {rec}.args\nfor a; do last=$a; done\n[ -f \"$last\" ] && cp \"$last\" {rec}.file\nexit 0\n",
+                rec = rec.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    (bin, rec)
+}
+
+fn run_with_path(cwd: &Path, bin: &Path, args: &[&str]) -> Output {
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    Command::new(env!("CARGO_BIN_EXE_fid"))
+        .args(args)
+        .current_dir(cwd)
+        .env("NO_COLOR", "1")
+        .env("PATH", path)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn flash_runs_the_tool_the_board_connection_picks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = product(tmp.path());
+    let (bin, rec) = harness(tmp.path());
+    let image = tmp.path().join("img.elf");
+    std::fs::write(&image, "elf").unwrap();
+    let image = image.to_str().unwrap();
+
+    // `c` is an S3 DevKit on native USB: espflash, with the port.
+    let o = run_with_path(
+        &root,
+        &bin,
+        &["flash", "c", "--port", "/dev/ttyACM0", "--binary", image],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    let args = std::fs::read_to_string(format!("{}.args", rec.display())).unwrap();
+    assert_eq!(
+        args.trim(),
+        format!("espflash flash --port /dev/ttyACM0 {image}")
+    );
+
+    // `a` is a Pico on native USB: its boot ROM's tool, no port.
+    let o = run_with_path(&root, &bin, &["flash", "a", "--binary", image]);
+    assert!(o.status.success(), "{}", text(&o));
+    let args = std::fs::read_to_string(format!("{}.args", rec.display())).unwrap();
+    assert_eq!(args.trim(), format!("picotool load -x {image}"));
+
+    // The Pico carries no log on that cable, and a port is asked for when needed.
+    let o = run_with_path(&root, &bin, &["monitor", "a"]);
+    assert!(
+        !o.status.success() && text(&o).contains("no log"),
+        "{}",
+        text(&o)
+    );
+    let o = run_with_path(&root, &bin, &["flash", "c", "--binary", image]);
+    assert!(
+        !o.status.success() && text(&o).contains("--port"),
+        "{}",
+        text(&o)
+    );
+    let o = run_with_path(&root, &bin, &["flash", "nobody", "--binary", image]);
+    assert!(
+        !o.status.success() && text(&o).contains("not a node"),
+        "{}",
+        text(&o)
+    );
+
+    // Without --binary the unit is built first; its runner is a library, so
+    // there is no image yet and the command says so rather than guessing.
+    let o = run_with_path(&root, &bin, &["flash", "a"]);
+    assert!(
+        !o.status.success() && text(&o).contains("--binary"),
+        "{}",
+        text(&o)
+    );
+
+    let o = run_with_path(
+        &root,
+        &bin,
+        &["monitor", "c", "--port", "/dev/ttyACM0", "--dry-run"],
+    );
+    assert!(
+        text(&o).contains("espflash monitor --port /dev/ttyACM0"),
+        "{}",
+        text(&o)
+    );
+}
+
+#[test]
+fn provision_derives_what_a_node_needs_and_writes_the_region() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = product(tmp.path());
+    let (bin, rec) = harness(tmp.path());
+    // Give node `c` a Wi-Fi interface.
+    let topo = std::fs::read_to_string(root.join("topology.toml")).unwrap();
+    let i = topo.find("id = \"c\"").unwrap();
+    let (head, tail) = topo.split_at(i);
+    std::fs::write(
+        root.join("topology.toml"),
+        format!(
+            "{head}{}",
+            tail.replacen("interfaces = []", "interfaces = [\"wifi\"]", 1)
+        ),
+    )
+    .unwrap();
+
+    // What it needs is named, with the flag and variable that supply it.
+    let o = run_with_path(
+        &root,
+        &bin,
+        &["provision", "c", "--deployment", "d1", "--port", "p"],
+    );
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    assert!(
+        t.contains("wifi.ssid")
+            && t.contains("wifi.password")
+            && t.contains("FID_PROVISION_WIFI_SSID"),
+        "{t}"
+    );
+    // A key the node does not take is a typo, not silently ignored.
+    let o = run_with_path(
+        &root,
+        &bin,
+        &[
+            "provision",
+            "c",
+            "--deployment",
+            "d1",
+            "--set",
+            "wifi.ssd=x",
+            "--set",
+            "wifi.password=p",
+        ],
+    );
+    assert!(text(&o).contains("`wifi.ssd`"), "{}", text(&o));
+
+    // Written through the tool at the target's config address.
+    let o = run_with_path(
+        &root,
+        &bin,
+        &[
+            "provision",
+            "c",
+            "--deployment",
+            "d1",
+            "--port",
+            "/dev/ttyACM0",
+            "--set",
+            "wifi.ssid=skola",
+            "--set",
+            "wifi.password=hunter2",
+        ],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        !text(&o).contains("hunter2"),
+        "a password was printed: {}",
+        text(&o)
+    );
+    let args = std::fs::read_to_string(format!("{}.args", rec.display())).unwrap();
+    assert!(
+        args.starts_with("espflash write-bin --port /dev/ttyACM0 0x3FF000 "),
+        "{args}"
+    );
+
+    // The bytes the tool was handed read back by name, padded to the region.
+    let bytes = std::fs::read(format!("{}.file", rec.display())).unwrap();
+    assert_eq!(bytes.len(), 0x1000);
+    let c = fiducial_board::config::Config::parse(&bytes).unwrap();
+    assert_eq!(c.text("wifi.ssid"), Some("skola"));
+    assert_eq!(c.text("wifi.password"), Some("hunter2"));
+    assert_eq!(c.text("deployment"), Some("d1"));
+    assert_eq!(c.text("product"), Some("p"));
+    assert_eq!(c.get("device").map(<[u8]>::len), Some(8));
+    // The credentials file did not outlive the command.
+    let left = std::fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("fid-provision-")
+        })
+        .count();
+    assert_eq!(left, 0, "a provision directory was left in the temp dir");
+
+    // `--out` writes the region and runs no tool.
+    let out = tmp.path().join("region.bin");
+    let _ = std::fs::remove_file(format!("{}.args", rec.display()));
+    let o = run_with_path(
+        &root,
+        &bin,
+        &[
+            "provision",
+            "c",
+            "--deployment",
+            "d1",
+            "--out",
+            out.to_str().unwrap(),
+            "--set",
+            "wifi.ssid=skola",
+            "--set",
+            "wifi.password=x",
+        ],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(out.exists() && !Path::new(&format!("{}.args", rec.display())).exists());
+}

@@ -18,10 +18,11 @@ name = "fiducial_board"
 # `no_std` crate on the host with `--features std`; it turns nothing on here.
 [features]
 default = []
-std     = ["fiducial-core/std"]
+std     = ["fiducial-core/std", "fiducial-protocol/std"]
 
 [dependencies]
 fiducial-core        = { workspace = true }
+fiducial-protocol    = { workspace = true }
 embedded-hal         = { workspace = true }
 embedded-hal-async   = { workspace = true }
 embedded-io-async    = { workspace = true }
