@@ -142,10 +142,17 @@ fn the_sample_program_compiles_for_a_chip_target() {
         "{tc}"
     );
     assert!(root.join("firmware/.build/.gitignore").exists());
-    // The program really was compiled for the chip's triple.
-    let rlib =
-        ws.join("target/thumbv6m-none-eabi/release/libexample_rp2040_raspberry_pi_pico.rlib");
-    assert!(rlib.exists(), "no {}", rlib.display());
+    // The program really was linked for the chip's triple, as a binary.
+    let elf = ws.join("target/thumbv6m-none-eabi/release/example-rp2040-raspberry-pi-pico");
+    assert!(elf.exists(), "no {}", elf.display());
+    // The linker script is the target row's: the image may take up to where the
+    // storage sectors begin, less the second-stage boot loader.
+    let unit = ws.join("example-rp2040-raspberry-pi-pico");
+    let memory = std::fs::read_to_string(unit.join("memory.x")).unwrap();
+    assert!(
+        memory.contains("LENGTH = 0x1FD000 - 0x100") && memory.contains("LENGTH = 264K"),
+        "{memory}"
+    );
 
     // A second build keeps the compiled output: only sources are rewritten.
     std::fs::write(ws.join("target/marker"), "kept").unwrap();
@@ -155,9 +162,8 @@ fn the_sample_program_compiles_for_a_chip_target() {
         ws.join("target/marker").exists(),
         "the build cache was wiped"
     );
-    let runner =
-        std::fs::read_to_string(ws.join("example-rp2040-raspberry-pi-pico/src/lib.rs")).unwrap();
-    assert!(runner.contains("pub use program_example::run;"), "{runner}");
+    let main = std::fs::read_to_string(unit.join("src/main.rs")).unwrap();
+    assert!(main.contains("program_example::run(board)"), "{main}");
 }
 
 /// A fake `espflash`/`picotool` that records its arguments, and the last
@@ -241,11 +247,13 @@ fn flash_runs_the_tool_the_board_connection_picks() {
         text(&o)
     );
 
-    // Without --binary the unit is built first; its runner is a library, so
-    // there is no image yet and the command says so rather than guessing.
+    // Without --binary the unit is built first and its linked image is what the
+    // tool is given.
     let o = run_with_path(&root, &bin, &["flash", "a"]);
+    assert!(o.status.success(), "{}", text(&o));
     assert!(
-        !o.status.success() && text(&o).contains("--binary"),
+        text(&o).contains("picotool load -x ")
+            && text(&o).contains("release/example-rp2040-raspberry-pi-pico"),
         "{}",
         text(&o)
     );

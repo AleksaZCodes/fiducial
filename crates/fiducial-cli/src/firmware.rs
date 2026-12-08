@@ -394,6 +394,14 @@ pub fn render_unit_source(r: &Runner) -> String {
     s.push_str(&format!(
         "pub const CONFIG_OFFSET: u32 = {offset:#X};\npub const CONFIG_SIZE: usize = {size:#X};\n"
     ));
+    let (base, bytes) = t
+        .config
+        .as_ref()
+        .map(|c| (c.flash_base, c.offset + c.size))
+        .unwrap_or((0, 0));
+    s.push_str(&format!(
+        "pub const FLASH_BASE: u32 = {base:#X};\npub const FLASH_BYTES: usize = {bytes:#X};\n"
+    ));
     let (so, ss) = t
         .storage
         .as_ref()
@@ -416,10 +424,61 @@ pub fn render_runner_main(r: &Runner) -> Option<(String, String)> {
         .replace("@@BOARD@@", &r.unit.board)
         .replace("@@PACKAGE@@", &r.package.replace('-', "_"))
         .replace("@@START@@", &hal.start);
-    let board = b
-        .board
-        .replace("// @@ADC@@", &render_adc(&r.unit.nets, &hal.adc1));
+    let adc = match r.target.family.as_str() {
+        "rp2" => render_adc_rp2(&r.unit.nets, &hal.adc1),
+        _ => render_adc(&r.unit.nets, &hal.adc1),
+    };
+    let board = b.board.replace("// @@ADC@@", &adc);
     Some((main, board))
+}
+
+/// A runner's further files (a linker script, its build script), from the bring-up.
+pub fn render_runner_extras(r: &Runner) -> Vec<(&'static str, String)> {
+    let Some(b) = r.bringup() else {
+        return Vec::new();
+    };
+    let t = r.target;
+    let (base, flash_len) = (
+        t.config.as_ref().map_or(0, |c| c.flash_base),
+        t.image_limit().unwrap_or(0),
+    );
+    b.extras
+        .iter()
+        .map(|(path, text)| {
+            (
+                *path,
+                text.replace("@@UNIT@@", &r.unit.name)
+                    .replace("@@FLASH_BASE@@", &format!("{base:#X}"))
+                    .replace("@@FLASH_LEN@@", &format!("{flash_len:#X}"))
+                    .replace("@@RAM_KIB@@", &t.memory.ram_kib.to_string()),
+            )
+        })
+        .collect()
+}
+
+/// The analog inputs of a unit on an RP2 chip: its ADC channels are not typed by
+/// pin, so each net is one `Channel` built from the pin's peripheral.
+fn render_adc_rp2(nets: &[Net], adc_gpios: &[u8]) -> String {
+    let chans: Vec<(&str, u8)> = nets
+        .iter()
+        .filter(|n| n.usage == "analog-in")
+        .filter_map(|n| {
+            n.gpio
+                .filter(|g| adc_gpios.contains(g))
+                .map(|g| (n.name.as_str(), g))
+        })
+        .collect();
+    let mut s = format!("pub const CHANNELS: usize = {};\n\n", chans.len());
+    s.push_str(
+        "fn build_channels() -> [Option<(&'static str, AdcPin<'static>)>; CHANNELS] {\n    [\n",
+    );
+    for (name, g) in &chans {
+        s.push_str(&format!(
+            "        // SAFETY: the board's table uses this pin once.\n        Some((\"{name}\", AdcPin::new_pin(\n            unsafe {{ embassy_rp::peripherals::PIN_{g}::steal() }},\n            Pull::None,\n        ))),\n"
+        ));
+    }
+    s.push_str("    ]\n}\n");
+    s
 }
 
 /// The analog inputs of a unit on the chip's first ADC: a typed pin for each net
@@ -645,6 +704,9 @@ pub fn write(root: &Path, groups: &[Group], targets: &BTreeMap<String, Target>) 
                     std::fs::write(src.join("main.rs"), main)?;
                     std::fs::write(src.join("board.rs"), board)?;
                     std::fs::write(src.join("unit.rs"), render_unit_source(&r))?;
+                    for (path, text) in render_runner_extras(&r) {
+                        std::fs::write(ud.join(path), text)?;
+                    }
                 }
                 None => {
                     for f in ["main.rs", "board.rs", "unit.rs"] {
@@ -791,15 +853,15 @@ mod tests {
 
     #[test]
     fn a_runner_depends_on_its_program_and_re_exports_run() {
-        let u = unit("room", "rp2040", "pico", &["a"]);
+        let u = unit("room", "stm32f401", "nucleo", &["a"]);
         let t = lib();
         let r = Runner {
             unit: &u,
-            target: &t["rp2040"],
+            target: &t["stm32f401"],
             package: "program-room",
             features: &[],
         };
-        // The RP2040 row has no bring-up yet: a library that proves it compiles.
+        // The STM32 row has no bring-up yet: a library that proves it compiles.
         assert!(render_runner_manifest(&r)
             .contains("program-room = { path = \"../../../programs/room\" }"));
         assert!(render_runner_main(&r).is_none());
@@ -896,6 +958,13 @@ mod tests {
         assert!(c.contains("[target.riscv32imac-unknown-none-elf]"), "{c}");
         assert!(c.contains("link-arg=-Tlinkall.x"), "{c}");
         let g = &groups(vec![unit("room", "rp2040", "pico", &["b"])], &t)[0];
+        let c = render_cargo_config(g, &t).unwrap().unwrap();
+        assert!(
+            c.contains("[target.thumbv6m-none-eabi]") && c.contains("-Tlink-rp.x"),
+            "{c}"
+        );
+        // A chip with no bring-up has no link flags to write.
+        let g = &groups(vec![unit("room", "stm32f401", "nucleo", &["c"])], &t)[0];
         assert!(render_cargo_config(g, &t).unwrap().is_none());
     }
 
@@ -931,5 +1000,27 @@ mod tests {
         assert_eq!(select(&us, Some("room")).unwrap().len(), 1);
         assert_eq!(select(&us, None).unwrap().len(), 1);
         assert!(select(&us, Some("x")).is_err());
+    }
+
+    #[test]
+    fn rp2_analog_nets_become_channels_on_the_adc_pins_only() {
+        let nets = [
+            net("light", "analog-in", "GP26", 26),
+            net("far", "analog-in", "GP4", 4),
+            net("valve", "output", "GP5", 5),
+        ];
+        let s = render_adc_rp2(&nets, &[26, 27, 28, 29]);
+        assert!(s.contains("pub const CHANNELS: usize = 1;"), "{s}");
+        assert!(
+            s.contains("PIN_26::steal()") && s.contains("\"light\""),
+            "{s}"
+        );
+        // A net off the ADC's pins, and one that is not analog, are not built.
+        assert!(!s.contains("\"far\"") && !s.contains("valve"), "{s}");
+        let none = render_adc_rp2(&[], &[26]);
+        assert!(
+            none.contains("CHANNELS: usize = 0;") && none.contains("[\n    ]"),
+            "{none}"
+        );
     }
 }
