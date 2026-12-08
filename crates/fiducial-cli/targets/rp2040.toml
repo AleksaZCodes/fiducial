@@ -17,9 +17,28 @@ components = ["rust-src", "rustfmt", "clippy"]
 # names one (`no-chip-in-program`); the derived runner does.
 [hal.embassy]
 crates = ["embassy-rp", "cortex-m", "cortex-m-rt", "panic-probe", "defmt-rtt"]
+deps = [
+  'embassy-rp = { version = "0.10", features = ["rp2040", "defmt", "time-driver", "critical-section-impl"] }',
+  'embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "defmt"] }',
+  'embassy-time = { version = "0.5", default-features = false }',
+  'embassy-sync = { version = "0.7", default-features = false }',
+  'cortex-m = { version = "0.7", features = ["inline-asm"] }',
+  'cortex-m-rt = "0.7"',
+  'panic-probe = { version = "1.0", features = ["print-defmt"] }',
+  'defmt = "1"',
+  'defmt-rtt = "1"',
+]
+# `link.x` is cortex-m-rt's, `link-rp.x` puts the second-stage boot loader first.
+rustflags = ["-C", "link-arg=--nmagic", "-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tlink-rp.x", "-C", "link-arg=-Tdefmt.x"]
+# The executor and the timer are started by the HAL's init: nothing more to do.
+start = ""
+# The ADC reads GPIO26-29.
+adc1 = [26, 27, 28, 29]
 
 [memory]
 ram_kib = 264
+# Up to where the program's storage sectors begin.
+image_kib = 2036
 
 [facts]
 adc_bits        = 12
@@ -47,3 +66,8 @@ provision = ["download", "--chip", "{chip}", "--binary-format", "bin", "--base-a
 offset     = 0x1FF000
 size       = 0x1000
 flash_base = 0x10000000
+
+# Two sectors just below the config region hold a program's `Storage`.
+[storage]
+offset = 0x1FD000
+size   = 0x2000

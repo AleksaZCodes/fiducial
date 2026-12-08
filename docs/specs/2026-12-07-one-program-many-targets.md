@@ -198,7 +198,8 @@ Read before building, as the step required.
 | E1 | Runtimes as data; the `embassy` bring-up for the ESP32 family (digital I/O, delay, clock, reset reason, facts, identity), linked binaries, `--features`, the size check, the Xtensa CI job | 0.61.0 |
 | E2 | Analog inputs on the ESP32 family: `adc1` in the target row, a generated typed channel per analog net, calibrated millivolts | 0.62.0 |
 | E3 | Flash-backed `Storage` on the ESP32 family: `[storage]` in the target row, `FlashKv`, host-tested against a RAM flash | 0.63.0 |
-| E | A bus declaration for serial and I²C; the RP2040 and STM32 bring-ups; the `esp-idf` runtime; the network stack; `fid add firmware <runtime>`; the derived CI workflow | |
+| E4 | The `embassy` bring-up for the RP2 family: GPIO, ADC, storage, identity, reset reason; the runner writes its linker script and build script | 0.64.0 |
+| E | A bus declaration for serial and I²C; the STM32 bring-up; the `esp-idf` runtime; the network stack; `fid add firmware <runtime>`; the derived CI workflow | |
 
 ## Shipped in part A
 
@@ -381,3 +382,29 @@ sectors, at least two, past the image limit, clear of the config region.
   compiler can build. This is the answer to "pin the esp channel": no pin to
   maintain, and a family whose toolchain lags resolves to older crates, not to an
   error.
+
+## Shipped in part E4
+
+The RP2 family has an `embassy` bring-up (`runtimes/embassy/rp2/`), so a node on
+a Pico builds a linked binary and `fid flash` gives `picotool` that image. What a
+bring-up writes beyond `main.rs`, `board.rs` and `unit.rs` is now data on the
+bring-up: `extras` are further files of the runner (here `build.rs`, which puts
+`memory.x` where the linker looks, and `memory.x`, whose flash and RAM sizes are
+the row's: the image limit less the 256-byte second-stage boot loader, and
+`ram_kib`). The row gains `deps`, `rustflags` (`link.x`, `link-rp.x`, `defmt.x`),
+`adc1` (GPIO26–29) and `[storage]` (two sectors below the config region, which
+moves the image limit to 2036 KiB).
+
+- **Analog:** an RP2 ADC channel is not typed by pin, so each analog net is one
+  `Channel` made from the pin's peripheral. Counts are scaled to 3.3 V
+  (`raw * 3300 / 4095`): the chip stores no calibration, so a board whose ADC
+  reference is not 3.3 V reads wrongly by that ratio.
+- **Identity** is read through the flash's memory mapping (`flash_base` of the
+  row), **storage** is `FlashKv` over the HAL's blocking flash, the **reset
+  reason** is the watchdog's own, else the chip-reset register's power-on bit
+  (read directly: the HAL's register access is unstable API).
+- **Verified here:** the Pico unit derives, links as a Cortex-M0+ binary with the
+  size check passing, and `fid flash a` hands `picotool` that image. **Not
+  verified:** anything running (no board), the second-stage boot loader choice
+  (`embassy-rp`'s default for the Pico's flash chip), the ADC readings and the
+  watchdog reset reasons.

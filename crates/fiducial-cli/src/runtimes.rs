@@ -30,16 +30,34 @@ pub struct Runtime {
 pub struct Bringup {
     pub main: &'static str,
     pub board: &'static str,
+    /// Further files of the runner, by path from its root: a linker script and the
+    /// build script that puts it where the linker looks.
+    pub extras: &'static [(&'static str, &'static str)],
 }
 
-const BRINGUPS: &[(&str, &str, Bringup)] = &[(
-    "embassy",
-    "esp32",
-    Bringup {
-        main: include_str!("../runtimes/embassy/esp32/main.rs"),
-        board: include_str!("../runtimes/embassy/esp32/board.rs"),
-    },
-)];
+const BRINGUPS: &[(&str, &str, Bringup)] = &[
+    (
+        "embassy",
+        "esp32",
+        Bringup {
+            main: include_str!("../runtimes/embassy/esp32/main.rs"),
+            board: include_str!("../runtimes/embassy/esp32/board.rs"),
+            extras: &[],
+        },
+    ),
+    (
+        "embassy",
+        "rp2",
+        Bringup {
+            main: include_str!("../runtimes/embassy/rp2/main.rs"),
+            board: include_str!("../runtimes/embassy/rp2/board.rs"),
+            extras: &[
+                ("build.rs", include_str!("../runtimes/embassy/rp2/build.rs")),
+                ("memory.x", include_str!("../runtimes/embassy/rp2/memory.x")),
+            ],
+        },
+    ),
+];
 
 pub fn library() -> BTreeMap<String, Runtime> {
     LIBRARY
