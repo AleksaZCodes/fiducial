@@ -200,7 +200,8 @@ Read before building, as the step required.
 | E3 | Flash-backed `Storage` on the ESP32 family: `[storage]` in the target row, `FlashKv`, host-tested against a RAM flash | 0.63.0 |
 | E4 | The `embassy` bring-up for the RP2 family: GPIO, ADC, storage, identity, reset reason; the runner writes its linker script and build script | 0.64.0 |
 | E5 | The `embassy` bring-up for the STM32 family, and the `nucleo-f401re` module | 0.65.0 |
-| E | A bus declaration for serial and I²C; the `esp-idf` runtime; the network stack; `fid add firmware <runtime>`; the derived CI workflow | |
+| E6 | `fid add firmware <runtime or target>` | 0.66.0 |
+| E | A bus declaration for serial and I²C; the `esp-idf` runtime; the network stack; the derived CI workflow | |
 
 ## Shipped in part A
 
@@ -432,3 +433,13 @@ resets.
   pin table beyond what UM1724 states for the Arduino connector.
 - With this, every family of the `embassy` runtime has a bring-up. The `esp-idf`
   runtime is the one left, and a unit on it is still a library.
+
+## Shipped in part E6
+
+`fid add firmware <name>` resolves its name against data, not a list in the
+command. A runtime id (`embassy`, `esp-idf`) or a target id (`esp32s3`,
+`stm32f401`, ...) installs the `firmware-programs` capability and prints a
+summary of the runtime and the targets it covers. The four names that predate
+the model (`rp2040`, `stm32`, `esp32c6`, `esp32c6-idf`) keep installing the old
+`firmware-*` capabilities until those are retired. An unknown name lists the
+runtimes and targets it could have been.
