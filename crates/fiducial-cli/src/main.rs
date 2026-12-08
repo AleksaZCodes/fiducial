@@ -34,6 +34,7 @@ mod place;
 mod programs;
 mod prose;
 mod protocol;
+mod runtimes;
 mod schema;
 mod security;
 mod shadow;
@@ -971,6 +972,10 @@ EXIT CODES
         /// Install the toolchains and targets the units need
         #[arg(long)]
         setup: bool,
+        /// A Cargo feature of the program (repeatable); each program that
+        /// declares it receives it, through the runner
+        #[arg(long = "features", value_delimiter = ',')]
+        features: Vec<String>,
     },
 
     /// Build a node's firmware and write it to its board
@@ -989,6 +994,9 @@ EXIT CODES
         /// Print the command instead of running it
         #[arg(long)]
         dry_run: bool,
+        /// A Cargo feature of the program for the build (repeatable)
+        #[arg(long = "features", value_delimiter = ',')]
+        features: Vec<String>,
     },
 
     /// Read a node's log over its board's connection
@@ -1244,23 +1252,27 @@ fn main() -> Result<()> {
             matrix,
             check,
             setup,
+            features,
         } => commands::build::run(commands::build::Options {
             what: what.as_deref(),
             list,
             matrix,
             check,
             setup,
+            features,
         }),
         Commands::Flash {
             node,
             port,
             binary,
             dry_run,
+            features,
         } => commands::device::flash(commands::device::Common {
             node: &node,
             port,
             binary,
             dry_run,
+            features,
         }),
         Commands::Monitor {
             node,
@@ -1272,6 +1284,7 @@ fn main() -> Result<()> {
             port,
             binary,
             dry_run,
+            features: Vec::new(),
         }),
         Commands::Provision {
             node,
@@ -1287,6 +1300,7 @@ fn main() -> Result<()> {
                 port,
                 binary: None,
                 dry_run,
+                features: Vec::new(),
             },
             deployment,
             set,

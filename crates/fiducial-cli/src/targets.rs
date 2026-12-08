@@ -107,12 +107,26 @@ pub struct Toolchain {
 #[serde(deny_unknown_fields)]
 pub struct Hal {
     pub crates: Vec<String>,
+    /// The runner's dependencies on those crates, as `Cargo.toml` lines. The
+    /// versions are pinned here: crates for one chip move together.
+    #[serde(default)]
+    pub deps: Vec<String>,
+    /// Compiler flags for linking a binary for this chip.
+    #[serde(default)]
+    pub rustflags: Vec<String>,
+    /// The statement that starts the runtime's executor and timer on this chip.
+    #[serde(default)]
+    pub start: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Memory {
     pub ram_kib: u32,
+    /// The most a linked image may take, when the part's layout limits it below
+    /// where the config region begins (the default).
+    #[serde(default)]
+    pub image_kib: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -168,6 +182,15 @@ pub fn library(root: &Path) -> Result<BTreeMap<String, Target>> {
 }
 
 impl Target {
+    /// The most bytes a linked image may take on this target: the row's own
+    /// limit, else up to where the config region begins.
+    pub fn image_limit(&self) -> Option<u64> {
+        self.memory
+            .image_kib
+            .map(|k| u64::from(k) * 1024)
+            .or_else(|| self.config.as_ref().map(|c| u64::from(c.offset)))
+    }
+
     /// What is wrong with the row itself.
     pub fn problems(&self) -> Vec<String> {
         let mut out = Vec::new();
@@ -222,6 +245,25 @@ impl Target {
                 out.push(format!(
                     "hal.{rt}.crates holds an empty or malformed crate name"
                 ));
+            }
+            // A chip crate a program must not use is in `crates`; the runner's
+            // other dependencies (the executor, the timer, a logger) are not, and
+            // a program may use those.
+            for c in &h.crates {
+                let listed = h
+                    .deps
+                    .iter()
+                    .any(|d| d.split_once('=').is_some_and(|(n, _)| n.trim() == c));
+                if !h.deps.is_empty() && !listed {
+                    out.push(format!(
+                        "hal.{rt}.crates lists `{c}`, and hal.{rt}.deps has no line for it"
+                    ));
+                }
+            }
+            for d in &h.deps {
+                if !d.contains('=') {
+                    out.push(format!("hal.{rt}.deps line `{d}` is not `name = …`"));
+                }
             }
         }
         if self.memory.ram_kib == 0 {

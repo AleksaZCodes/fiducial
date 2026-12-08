@@ -195,7 +195,8 @@ Read before building, as the step required.
 | B | `fiducial-board` trait crate, its `fiducial-sim` implementation, the program layout, `no-chip-in-program`, `fid test firmware` | 0.54.0 |
 | C | Derived build units and runners by toolchain group, the CI matrix, `fid build`, `fid doctor` | 0.55.0 |
 | D | `fid flash`, `fid monitor`, `fid provision` with the target's flasher and the board's connection | 0.56.0 |
-| E | Runtimes `embassy` and `esp-idf` as capabilities with target predicates; `fid add firmware <runtime|target>` | |
+| E1 | Runtimes as data; the `embassy` bring-up for the ESP32 family (digital I/O, delay, clock, reset reason, facts, identity), linked binaries, `--features`, the size check, the Xtensa CI job | 0.61.0 |
+| E | Analog, serial, I²C and storage on the ESP32 family; the RP2040 and STM32 bring-ups; the `esp-idf` runtime; the network stack; `fid add firmware <runtime>`; the derived CI workflow | |
 
 ## Shipped in part A
 
@@ -295,3 +296,38 @@ Departures and limits:
   `FID_PROVISION_<KEY>`; the region reaches the tool through a `0600` temporary
   file removed afterwards, and no command prints a value. A `--out` file holds
   credentials and is the user's to keep out of version control.
+
+## Shipped in part E1
+
+Runtimes are data (`runtimes/embassy.toml`, `runtimes/esp-idf.toml`: id, `std`,
+the target families they support); a node whose board is on another family is
+refused by name. A bring-up is a pair of templates per (runtime, family) in
+`runtimes/<runtime>/<family>/`, written into the runner with the unit's own
+`unit.rs` (its nets, the target's facts, the config region). Everything that
+differs between chips of one family is in the target row: `[hal.<runtime>]`
+gains `deps` (the runner's dependency lines, pinned), `rustflags` (link flags,
+written once per triple into the group's `.cargo/config.toml`) and `start` (the
+statement that starts the executor, which differs between RISC-V and Xtensa).
+
+Departures and limits:
+
+- **Nets come from the hardware file.** The topology declares no nets. A net is a
+  `[[wire]]` with a `use` and an end on the controller; its pin is the module
+  library's label, resolved to the part's own GPIO number. Two nodes of one
+  program on one board must wire the same nets to share a unit.
+- **Only digital I/O is real.** Analog (the ADC channel types are per chip),
+  serial, I²C and storage return `NotDeclared` or fail with `Medium`; they are
+  the next piece of E, not a hidden gap.
+- **The size check uses loadable segments.** The ELF's `PT_LOAD` bytes are a
+  lower bound of the flashed image; the limit is the row's `image_kib`, else the
+  start of the config region.
+- **Verified here:** the C6 unit derives, links and its ELF is checked
+  (`tests/firmware_build.rs`); the template was also compiled outside the CLI.
+  **Not verified here:** the S3 row (Xtensa cannot be installed in this
+  environment): its `start` line and link flags are the documented ones, and the
+  `firmware (ESP32-S3, Xtensa)` CI job builds it without gating a merge until a
+  run is seen green. No board has run any of it.
+- **`--features`** forwards a Cargo feature of the program through the runner
+  (`fid build` and `fid flash`).
+- The `esp-idf` runtime is declared and builds the program as a library; its
+  bring-up needs ESP-IDF and a pinned nightly that nothing here has run.

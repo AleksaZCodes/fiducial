@@ -314,6 +314,42 @@ jobs:
       - name: Scaffold each firmware target and compile it
         run: scripts/verify-firmware.sh
 
+      # The derived runners: one unit per program, runtime, target and board,
+      # built and linked here for the RP2040 and the ESP32-C6.
+      - name: Derive, build and link the firmware units
+        run: cargo test -p fiducial-cli --test firmware_build
+
+  # ── Firmware: the Xtensa half ─────────────────────────────────────────────
+  #
+  # The ESP32-S3 is Xtensa, which only `espup` installs, and nothing that
+  # wrote this row could run it. It is built here and reported, and it does not
+  # gate a merge until a run of it has been seen green: remove `continue-on-error`
+  # then.
+  firmware-xtensa:
+    name: firmware (ESP32-S3, Xtensa)
+    needs: changes
+    if: needs.changes.outputs.firmware == 'true'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install libudev
+        run: sudo apt-get install -y libudev-dev
+
+      - name: Install the Xtensa toolchain
+        run: |
+          cargo install espup --locked --version 0.15.0
+          espup install --targets esp32s3 --export-file "$HOME/export-esp.sh"
+
+      - name: Derive, build and link an ESP32-S3 unit
+        run: |
+          . "$HOME/export-esp.sh"
+          cargo test -p fiducial-cli --test firmware_build esp32s3 -- --nocapture
+
   # ── The worked example: a whole product, end to end ───────────────────────
   #
   # examples/sensor-stick is the platform's public worked example and the
@@ -951,6 +987,11 @@ jobs:
       # code is right. This is the same argument as verify-postgres.sh.
       - name: The migration runner, on a real database
         run: pnpm --filter @fiducial/adapters test
+
+      # The Rust service template, with the self-hosted adapters, compiled and
+      # tested the way a product gets it.
+      - name: A scaffolded axum service builds and passes its test
+        run: scripts/verify-api-axum.sh
 
   # ── web-next-scaffold: a fresh Next product builds ────────────────────────
   #

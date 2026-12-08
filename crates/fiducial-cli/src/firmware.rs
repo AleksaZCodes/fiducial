@@ -23,6 +23,7 @@ use anyhow::{bail, Context, Result};
 use serde::Serialize;
 
 use crate::modules::{self, ModuleDef};
+use crate::runtimes;
 use crate::targets::{self, Target};
 use crate::topology::{self, Topology};
 
@@ -44,6 +45,49 @@ pub struct Unit {
     pub board: String,
     /// The nodes that are instances of this unit.
     pub nodes: Vec<String>,
+    /// The nets the program may ask for by name, each on the board's pin.
+    pub nets: Vec<Net>,
+}
+
+/// A net the controller drives or reads: its name, what it is for and the pin
+/// of the board's controller it is wired to. The pin is the module library's
+/// own name for it; the runtime's bring-up knows how that names a peripheral.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Net {
+    pub name: String,
+    /// `analog-in`, `output`, `contact` or `switched-supply`.
+    pub usage: String,
+    /// The board's label for the pin.
+    pub pin: String,
+    /// The controller's own number for it, when the part gives one.
+    pub gpio: Option<u8>,
+}
+
+/// The nets of a node's hardware that reach its controller and say what they are
+/// for. A wire with no `use` is drawn and listed only, so it is not a net here.
+pub fn nets(h: &modules::Hardware, mcu: &ModuleDef) -> Vec<Net> {
+    let mut v: Vec<Net> = Vec::new();
+    for w in &h.wire {
+        let Some(usage) = w.usage.as_deref() else {
+            continue;
+        };
+        let pin = w.ends.iter().find_map(|e| {
+            let (m, p) = e.split_once('.')?;
+            (m == h.board.mcu).then(|| p.to_string())
+        });
+        if let Some(pin) = pin {
+            if !v.iter().any(|n| n.name == w.net) {
+                v.push(Net {
+                    name: w.net.clone(),
+                    usage: usage.to_string(),
+                    gpio: mcu.pins.get(&pin).and_then(|p| p.gpio),
+                    pin,
+                });
+            }
+        }
+    }
+    v.sort_by(|a, b| a.name.cmp(&b.name));
+    v
 }
 
 /// Units sharing one toolchain, so one Cargo workspace.
@@ -95,12 +139,46 @@ pub fn units(
             .runtime
             .clone()
             .unwrap_or_else(|| DEFAULT_RUNTIME.to_string());
+        let known = runtimes::library();
+        let Some(rt) = known.get(&runtime) else {
+            bail!(
+                "node `{}`: runtime `{runtime}` is not one of: {}",
+                n.id,
+                known
+                    .values()
+                    .map(|r| format!("{} ({})", r.id, r.description))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            );
+        };
+        if !rt.families.iter().any(|f| f == &tgt.family) {
+            bail!(
+                "node `{}`: board `{board}` is on target `{}` (family `{}`), which runtime \
+                 `{runtime}` does not support. It runs on: {}.",
+                n.id,
+                tgt.id,
+                tgt.family,
+                rt.families.join(", ")
+            );
+        }
         let key = (
             program.clone(),
             runtime.clone(),
             tgt.id.clone(),
             board.clone(),
         );
+        let node_nets = nets(&h, def);
+        if let Some(u) = by_key.get(&key) {
+            if u.nets != node_nets {
+                bail!(
+                    "nodes `{}` and `{}` run program `{program}` on the same board `{board}` but \
+                     wire different nets, so they cannot be one build. Give them different \
+                     programs, or wire them the same.",
+                    u.nodes[0],
+                    n.id
+                );
+            }
+        }
         by_key
             .entry(key)
             .or_insert_with(|| Unit {
@@ -110,6 +188,7 @@ pub fn units(
                 target: tgt.id.clone(),
                 board: board.clone(),
                 nodes: Vec::new(),
+                nets: node_nets,
             })
             .nodes
             .push(n.id.clone());
@@ -184,30 +263,242 @@ pub fn render_workspace(g: &Group) -> String {
     )
 }
 
-/// A runner's `Cargo.toml`. `program_package` is the program's own package name.
-pub fn render_runner_manifest(u: &Unit, program_package: &str) -> String {
-    format!(
-        "# Derived by fid build — do not edit.\n[package]\nname = \"{}\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n\n\
-         [dependencies]\n{} = {{ path = \"../../../programs/{}\" }}\n",
-        u.name, program_package, u.program
-    )
+/// What a runner is written from: its unit, the target row, and the program's
+/// package and feature names.
+pub struct Runner<'a> {
+    pub unit: &'a Unit,
+    pub target: &'a Target,
+    pub package: &'a str,
+    pub features: &'a [String],
+}
+
+impl Runner<'_> {
+    fn bringup(&self) -> Option<runtimes::Bringup> {
+        let hal = self.target.hal.get(&self.unit.runtime)?;
+        if hal.deps.is_empty() {
+            return None;
+        }
+        runtimes::bringup(&self.unit.runtime, &self.target.family)
+    }
+}
+
+/// A runner's `Cargo.toml`.
+///
+/// With a bring-up for the unit's runtime and family it is a binary: the
+/// program, the HAL crates pinned in the target row, and the program's features
+/// forwarded under the same names. Otherwise it is a library that proves the
+/// program compiles for the target.
+pub fn render_runner_manifest(r: &Runner) -> String {
+    let u = r.unit;
+    let mut s = format!(
+        "# Derived by fid build — do not edit.\n[package]\nname = \"{}\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n\n",
+        u.name
+    );
+    if r.bringup().is_some() {
+        s.push_str(&format!(
+            "[[bin]]\nname = \"{}\"\npath = \"src/main.rs\"\n\n",
+            u.name
+        ));
+    }
+    if !r.features.is_empty() {
+        s.push_str("[features]\n");
+        for f in r.features {
+            s.push_str(&format!("{f} = [\"{}/{f}\"]\n", r.package));
+        }
+        s.push('\n');
+    }
+    s.push_str(&format!(
+        "[dependencies]\n{} = {{ path = \"../../../programs/{}\" }}\n",
+        r.package, u.program
+    ));
+    if r.bringup().is_some() {
+        s.push_str(&format!(
+            "fiducial-board = \"{}\"\n",
+            crate::capability::PLATFORM_VERSION
+        ));
+        if let Some(h) = r.target.hal.get(&u.runtime) {
+            for d in &h.deps {
+                s.push_str(d);
+                s.push('\n');
+            }
+        }
+    }
+    s
 }
 
 /// A runner's `src/lib.rs`: the program, compiled for this unit's target.
-///
-/// Bring-up (clocks, executor, the `Board` built from the board table) is the
-/// runtime capability's; until one supplies it the runner proves the program
-/// compiles for the target.
-pub fn render_runner_source(u: &Unit, program_package: &str) -> String {
+pub fn render_runner_source(r: &Runner) -> String {
+    let u = r.unit;
+    // A `std` runtime's program is not `no_std`, so the runner is not either.
+    let std = runtimes::library().get(&u.runtime).is_some_and(|x| x.std);
     format!(
-        "//! Derived by fid build — do not edit.\n//! Unit `{}`: program `{}` on `{}` ({}), runtime `{}`.\n#![no_std]\n\npub use {}::run;\n",
+        "//! Derived by fid build — do not edit.\n//! Unit `{}`: program `{}` on `{}` ({}), runtime `{}`.\n{}\npub use {}::run;\n",
         u.name,
         u.program,
         u.board,
         u.target,
         u.runtime,
-        program_package.replace('-', "_")
+        if std { "" } else { "#![no_std]\n" },
+        r.package.replace('-', "_")
     )
+}
+
+/// A runner's `src/unit.rs`: what the unit's board is, as constants.
+pub fn render_unit_source(r: &Runner) -> String {
+    let (u, t) = (r.unit, r.target);
+    let mut s = String::from(
+        "//! Derived by fid build — do not edit.\n#![allow(dead_code)]\n\nuse fiducial_board::{Facts, Radios};\n\n#[derive(Clone, Copy, PartialEq, Eq)]\npub enum Usage {\n    AnalogIn,\n    Output,\n    Contact,\n    SwitchedSupply,\n}\n\npub struct Net {\n    pub name: &'static str,\n    pub usage: Usage,\n    pub pin: &'static str,\n    pub gpio: Option<u8>,\n}\n\npub const NETS: &[Net] = &[\n",
+    );
+    for n in &u.nets {
+        let usage = match n.usage.as_str() {
+            "analog-in" => "AnalogIn",
+            "contact" => "Contact",
+            "switched-supply" => "SwitchedSupply",
+            _ => "Output",
+        };
+        s.push_str(&format!(
+            "    Net {{ name: {:?}, usage: Usage::{usage}, pin: {:?}, gpio: {} }},\n",
+            n.name,
+            n.pin,
+            match n.gpio {
+                Some(g) => format!("Some({g})"),
+                None => "None".into(),
+            }
+        ));
+    }
+    s.push_str("];\n\n");
+    let has = |r: &str| t.facts.radios.iter().any(|x| x == r);
+    s.push_str(&format!(
+        "pub const FACTS: Facts = Facts {{\n    adc_bits: {},\n    adc_input_max_mv: {},\n    radios: Radios {{ wifi: {}, ble: {}, ieee802154: {} }},\n    gpio_max_ma: {},\n    native_usb: {},\n    ram_kib: {},\n}};\n\n",
+        t.facts.adc_bits,
+        (t.facts.adc_input_max_v * 1000.0).round() as u32,
+        has("wifi"),
+        has("ble"),
+        has("ieee802154"),
+        match t.facts.gpio_max_ma {
+            Some(m) => format!("Some({})", m.round() as u16),
+            None => "None".into(),
+        },
+        t.facts.native_usb,
+        t.memory.ram_kib
+    ));
+    let (offset, size) = t
+        .config
+        .as_ref()
+        .map(|c| (c.offset, c.size))
+        .unwrap_or((0, 0));
+    s.push_str(&format!(
+        "pub const CONFIG_OFFSET: u32 = {offset:#X};\npub const CONFIG_SIZE: usize = {size:#X};\n"
+    ));
+    s
+}
+
+/// A runner's `src/main.rs`, from the runtime's bring-up for the unit's family.
+pub fn render_runner_main(r: &Runner) -> Option<(String, String)> {
+    let b = r.bringup()?;
+    let hal = r.target.hal.get(&r.unit.runtime)?;
+    let main = b
+        .main
+        .replace("@@UNIT@@", &r.unit.name)
+        .replace("@@PROGRAM@@", &r.unit.program)
+        .replace("@@BOARD@@", &r.unit.board)
+        .replace("@@PACKAGE@@", &r.package.replace('-', "_"))
+        .replace("@@START@@", &hal.start);
+    Some((main, b.board.to_string()))
+}
+
+/// The feature names a program's `Cargo.toml` declares, but for `default`.
+pub fn program_features(root: &Path, program: &str) -> Vec<String> {
+    let path = root
+        .join(crate::programs::PROGRAMS_DIR)
+        .join(program)
+        .join("Cargo.toml");
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(v) = toml::from_str::<toml::Value>(&raw) else {
+        return Vec::new();
+    };
+    v.get("features")
+        .and_then(|f| f.as_table())
+        .map(|t| t.keys().filter(|k| *k != "default").cloned().collect())
+        .unwrap_or_default()
+}
+
+/// The group's `.cargo/config.toml`: the link flags of each target in it that has
+/// a bring-up. Two targets sharing a triple must agree on them.
+pub fn render_cargo_config(
+    g: &Group,
+    targets: &BTreeMap<String, Target>,
+) -> Result<Option<String>> {
+    let mut by_triple: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for u in &g.units {
+        let t = &targets[&u.target];
+        let Some(h) = t.hal.get(&u.runtime) else {
+            continue;
+        };
+        if h.rustflags.is_empty() {
+            continue;
+        }
+        if let Some(prev) = by_triple.get(&t.toolchain.triple) {
+            if prev != &h.rustflags {
+                bail!(
+                    "targets in group `{}` share the triple `{}` and disagree on their \
+                     link flags",
+                    g.name,
+                    t.toolchain.triple
+                );
+            }
+        }
+        by_triple.insert(t.toolchain.triple.clone(), h.rustflags.clone());
+    }
+    if by_triple.is_empty() {
+        return Ok(None);
+    }
+    let mut s = String::from("# Derived by fid build — do not edit.\n");
+    for (triple, flags) in by_triple {
+        let list = flags
+            .iter()
+            .map(|f| format!("{f:?}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        s.push_str(&format!("[target.{triple}]\nrustflags = [{list}]\n"));
+    }
+    Ok(Some(s))
+}
+
+/// What a linked ELF takes in the image: the bytes of its loadable segments.
+/// A lower bound of the flashed image (a flasher adds headers and padding), and
+/// exactly what a size check against the part's flash can honestly use.
+pub fn image_bytes(elf: &[u8]) -> Option<u64> {
+    if elf.len() < 64 || &elf[..4] != b"\x7FELF" || elf[5] != 1 {
+        return None;
+    }
+    let is64 = elf[4] == 2;
+    let u16at = |o: usize| u16::from_le_bytes([elf[o], elf[o + 1]]) as usize;
+    let u32at = |o: usize| u32::from_le_bytes([elf[o], elf[o + 1], elf[o + 2], elf[o + 3]]) as u64;
+    let u64at = |o: usize| {
+        let mut b = [0u8; 8];
+        b.copy_from_slice(&elf[o..o + 8]);
+        u64::from_le_bytes(b)
+    };
+    let (phoff, phentsize, phnum) = if is64 {
+        (u64at(32) as usize, u16at(54), u16at(56))
+    } else {
+        (u32at(28) as usize, u16at(42), u16at(44))
+    };
+    let mut total = 0u64;
+    for i in 0..phnum {
+        let h = phoff.checked_add(i.checked_mul(phentsize)?)?;
+        if h + phentsize > elf.len() {
+            return None;
+        }
+        if u32at(h) != 1 {
+            continue; // PT_LOAD only
+        }
+        total += if is64 { u64at(h + 32) } else { u32at(h + 16) };
+    }
+    Some(total)
 }
 
 /// The package name a program declares.
@@ -231,7 +522,7 @@ pub fn program_package(root: &Path, program: &str) -> Result<String> {
 }
 
 /// Write every group's workspace.
-pub fn write(root: &Path, groups: &[Group]) -> Result<()> {
+pub fn write(root: &Path, groups: &[Group], targets: &BTreeMap<String, Target>) -> Result<()> {
     let base = root.join(BUILD_DIR);
     std::fs::create_dir_all(&base)?;
     // Sources are rewritten, but a group's `target/` and `Cargo.lock` stay, so a
@@ -258,12 +549,44 @@ pub fn write(root: &Path, groups: &[Group]) -> Result<()> {
         }
         std::fs::write(dir.join("rust-toolchain.toml"), render_toolchain(g))?;
         std::fs::write(dir.join("Cargo.toml"), render_workspace(g))?;
+        match render_cargo_config(g, targets)? {
+            Some(c) => {
+                std::fs::create_dir_all(dir.join(".cargo"))?;
+                std::fs::write(dir.join(".cargo/config.toml"), c)?;
+            }
+            None => {
+                let _ = std::fs::remove_file(dir.join(".cargo/config.toml"));
+            }
+        }
         for u in &g.units {
             let pkg = program_package(root, &u.program)?;
+            let features = program_features(root, &u.program);
+            let r = Runner {
+                unit: u,
+                target: &targets[&u.target],
+                package: &pkg,
+                features: &features,
+            };
             let ud = dir.join(&u.name);
-            std::fs::create_dir_all(ud.join("src"))?;
-            std::fs::write(ud.join("Cargo.toml"), render_runner_manifest(u, &pkg))?;
-            std::fs::write(ud.join("src/lib.rs"), render_runner_source(u, &pkg))?;
+            let src = ud.join("src");
+            std::fs::create_dir_all(&src)?;
+            // A unit has one entry: a bring-up writes `main.rs`, anything else a
+            // library; the other is removed so a runtime change leaves no stale file.
+            std::fs::write(ud.join("Cargo.toml"), render_runner_manifest(&r))?;
+            match render_runner_main(&r) {
+                Some((main, board)) => {
+                    let _ = std::fs::remove_file(src.join("lib.rs"));
+                    std::fs::write(src.join("main.rs"), main)?;
+                    std::fs::write(src.join("board.rs"), board)?;
+                    std::fs::write(src.join("unit.rs"), render_unit_source(&r))?;
+                }
+                None => {
+                    for f in ["main.rs", "board.rs", "unit.rs"] {
+                        let _ = std::fs::remove_file(src.join(f));
+                    }
+                    std::fs::write(src.join("lib.rs"), render_runner_source(&r))?;
+                }
+            }
         }
     }
     Ok(())
@@ -364,6 +687,7 @@ mod tests {
             target: target.into(),
             board: board.into(),
             nodes: nodes.iter().map(|s| s.to_string()).collect(),
+            nets: Vec::new(),
         }
     }
 
@@ -402,9 +726,110 @@ mod tests {
     #[test]
     fn a_runner_depends_on_its_program_and_re_exports_run() {
         let u = unit("room", "rp2040", "pico", &["a"]);
-        assert!(render_runner_manifest(&u, "program-room")
+        let t = lib();
+        let r = Runner {
+            unit: &u,
+            target: &t["rp2040"],
+            package: "program-room",
+            features: &[],
+        };
+        // The RP2040 row has no bring-up yet: a library that proves it compiles.
+        assert!(render_runner_manifest(&r)
             .contains("program-room = { path = \"../../../programs/room\" }"));
-        assert!(render_runner_source(&u, "program-room").contains("pub use program_room::run;"));
+        assert!(render_runner_main(&r).is_none());
+        assert!(render_runner_source(&r).contains("pub use program_room::run;"));
+    }
+
+    fn net(name: &str, usage: &str, pin: &str, gpio: u8) -> Net {
+        Net {
+            name: name.into(),
+            usage: usage.into(),
+            pin: pin.into(),
+            gpio: Some(gpio),
+        }
+    }
+
+    #[test]
+    fn a_bringup_makes_a_binary_with_the_rows_crates_the_nets_and_the_features() {
+        let mut u = unit("room", "esp32c6", "xiao", &["a"]);
+        u.nets = vec![
+            net("valve", "output", "GPIO5", 5),
+            net("stop", "contact", "GPIO6", 6),
+        ];
+        let t = lib();
+        let feats = vec!["sim".to_string()];
+        let r = Runner {
+            unit: &u,
+            target: &t["esp32c6"],
+            package: "program-room",
+            features: &feats,
+        };
+        let m = render_runner_manifest(&r);
+        assert!(m.contains("[[bin]]\nname = \"room-esp32c6-xiao\""), "{m}");
+        assert!(m.contains("esp-hal = { version = \"1.2\""), "{m}");
+        assert!(m.contains("sim = [\"program-room/sim\"]"), "{m}");
+        let (main, board) = render_runner_main(&r).unwrap();
+        assert!(main.contains("program_room::run(board)"), "{main}");
+        assert!(
+            main.contains("esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);"),
+            "{main}"
+        );
+        assert!(!main.contains("@@"), "{main}");
+        assert!(board.contains("impl Board for EspBoard"));
+        let unit_rs = render_unit_source(&r);
+        assert!(
+            unit_rs.contains(
+                "Net { name: \"stop\", usage: Usage::Contact, pin: \"GPIO6\", gpio: Some(6) }"
+            ),
+            "{unit_rs}"
+        );
+        assert!(
+            unit_rs.contains("CONFIG_OFFSET: u32 = 0x3FF000"),
+            "{unit_rs}"
+        );
+        assert!(unit_rs.contains("adc_input_max_mv: 3300"), "{unit_rs}");
+        // Xtensa and RISC-V differ in how the runtime starts, and nowhere else.
+        let u3 = unit("room", "esp32s3", "devkit", &["b"]);
+        let r3 = Runner {
+            unit: &u3,
+            target: &t["esp32s3"],
+            package: "program-room",
+            features: &[],
+        };
+        assert!(render_runner_main(&r3)
+            .unwrap()
+            .0
+            .contains("esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);"));
+    }
+
+    #[test]
+    fn an_elf_image_is_its_loadable_segments() {
+        // A 32-bit little-endian ELF header with two program headers, one
+        // PT_LOAD of 0x100 bytes and one PT_NOTE that is not counted.
+        let mut e = vec![0u8; 52 + 2 * 32];
+        e[..4].copy_from_slice(b"\x7FELF");
+        e[4] = 1;
+        e[5] = 1;
+        e[28..32].copy_from_slice(&52u32.to_le_bytes());
+        e[42..44].copy_from_slice(&32u16.to_le_bytes());
+        e[44..46].copy_from_slice(&2u16.to_le_bytes());
+        e[52..56].copy_from_slice(&1u32.to_le_bytes());
+        e[52 + 16..52 + 20].copy_from_slice(&0x100u32.to_le_bytes());
+        e[84..88].copy_from_slice(&4u32.to_le_bytes());
+        e[84 + 16..84 + 20].copy_from_slice(&0x999u32.to_le_bytes());
+        assert_eq!(image_bytes(&e), Some(0x100));
+        assert_eq!(image_bytes(b"not an elf"), None);
+    }
+
+    #[test]
+    fn link_flags_come_from_the_rows_and_a_triple_has_one_set() {
+        let t = lib();
+        let g = &groups(vec![unit("room", "esp32c6", "xiao", &["a"])], &t)[0];
+        let c = render_cargo_config(g, &t).unwrap().unwrap();
+        assert!(c.contains("[target.riscv32imac-unknown-none-elf]"), "{c}");
+        assert!(c.contains("link-arg=-Tlinkall.x"), "{c}");
+        let g = &groups(vec![unit("room", "rp2040", "pico", &["b"])], &t)[0];
+        assert!(render_cargo_config(g, &t).unwrap().is_none());
     }
 
     #[test]

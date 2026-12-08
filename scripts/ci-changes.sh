@@ -61,12 +61,14 @@ touched '^crates/fiducial-(core|board|geometry|quantity|model|protocol|identity|
 touched '^crates/' '^Cargo\.(toml|lock)$' '^examples/' '^scripts/' '^thesis\.toml$' && on[crates]=true
 # The CLI's own code, which generates what several other jobs compile.
 touched '^crates/fiducial-cli/(src|tests|templates|build\.rs)' && on[cli]=true
-touched "$cap/firmware-" '^crates/fiducial-(core|protocol|ota)/' && on[firmware]=true
+touched "$cap/firmware-" '^crates/fiducial-(core|protocol|ota|board|sim)/' \
+  '^crates/fiducial-cli/(runtimes|targets|modules)/' '^crates/fiducial-cli/src/(firmware|runtimes|targets|flash)\.rs' \
+  '^crates/fiducial-cli/src/commands/(build|device)\.rs' '^crates/fiducial-cli/tests/firmware_build\.rs' && on[firmware]=true
 touched "$cap/(hardware|eda)/" '^crates/fiducial-(mesh|eda|geometry)/' '^packages/(board-schema|viewer3d-react)/' '^crates/fiducial-cli/src/(hardware|eda|mesh)' \
   && on[hardware]=true
 touched '^packages/' '^pnpm-lock\.yaml$' '^pnpm-workspace\.yaml$' '^package\.json$' '^turbo\.json$' && on[js]=true
 touched '^packages/identity/' '^crates/fiducial-identity/' "$cap/identity/" '^crates/fiducial-cli/src/' && on[identity]=true
-touched '^packages/adapters/' '^crates/fiducial-adapters/' "$cap/(adapters|migrations|deploy|deploy-compose)/" '^scripts/verify-compose\.sh$' '^crates/fiducial-adapters/tests/ollama_real\.rs$'  '^crates/fiducial-cli/src/' && on[adapters]=true
+touched '^packages/adapters/' '^crates/fiducial-adapters/' "$cap/(adapters|migrations|deploy|deploy-compose|api-axum)/" '^scripts/verify-compose\.sh$' '^crates/fiducial-adapters/tests/ollama_real\.rs$'  '^crates/fiducial-cli/src/' && on[adapters]=true
 touched "$cap/(web-next|web-astro|web-router|web-start|api-hono|orm-drizzle|design|i18n|content|cms|seo|brand|legal|payload)/" '^crates/fiducial-cli/src/' \
   '^scripts/verify-web-(next|astro|router|start)\.sh$' '^scripts/verify-api-hono\.sh$' '^scripts/(verify-cms-configs\.sh|pages-cms-check\.mjs|verify-payload\.sh)$' && on[web]=true
 touched '\.md$' '^docs/' '^crates/fiducial-cli/' && on[docs]=true

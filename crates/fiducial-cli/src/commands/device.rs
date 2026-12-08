@@ -18,6 +18,8 @@ pub struct Common<'a> {
     pub port: Option<String>,
     pub binary: Option<String>,
     pub dry_run: bool,
+    /// Program features, for the build that `flash` runs first.
+    pub features: Vec<String>,
 }
 
 pub struct ProvisionOptions<'a> {
@@ -121,13 +123,14 @@ pub fn flash(c: Common) -> Result<()> {
                 matrix: false,
                 check: false,
                 setup: false,
+                features: c.features.clone(),
             })?;
             binary_of(&r, &None)
         }
     };
     let Some(binary) = binary else {
         bail!(
-            "`fid build` left no linked image for unit {}: the runner is a library until a runtime supplies the entry point. Pass one with --binary",
+            "`fid build` left no linked image for unit {}: its runtime has no bring-up for this chip yet, so the runner is a library. Pass an image with --binary",
             r.unit.name
         );
     };
