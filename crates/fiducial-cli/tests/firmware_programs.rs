@@ -117,3 +117,38 @@ fn naming_a_program_that_is_not_there_says_what_is() {
     assert!(!out.status.success());
     assert!(text(&out).contains("example"), "{}", text(&out));
 }
+
+#[test]
+fn add_firmware_takes_a_runtime_or_a_target_and_installs_the_programs_skeleton() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert!(run(tmp.path(), &["new", "p"]).status.success(), "fid new");
+    let root = tmp.path().join("p");
+
+    // A target names the runtime that has a bring-up for it, and the summary says
+    // what that runtime runs on.
+    let out = run(&root, &["add", "firmware", "esp32s3"]);
+    let t = text(&out);
+    assert!(out.status.success(), "{t}");
+    assert!(root.join("firmware/programs/example/Cargo.toml").exists());
+    assert!(
+        t.contains("runtime `embassy`") && t.contains("runs on:") && t.contains("esp32s3"),
+        "{t}"
+    );
+
+    // A second add of the same thing is not an error to hide behind.
+    let again = run(&root, &["add", "firmware", "embassy"]);
+    assert!(again.status.success(), "{}", text(&again));
+
+    // A chip family name keeps installing that family's own workspace.
+    let legacy = run(&root, &["add", "firmware", "esp32c6"]);
+    assert!(legacy.status.success(), "{}", text(&legacy));
+    assert!(root.join("firmware/esp32c6").exists());
+
+    // An unknown name lists what is known.
+    let bad = run(&root, &["add", "firmware", "avr"]);
+    let t = text(&bad);
+    assert!(
+        !bad.status.success() && t.contains("A runtime: embassy, esp-idf") && t.contains("esp32s3"),
+        "{t}"
+    );
+}

@@ -382,10 +382,16 @@ EXAMPLE
         long_about = "\
 Scaffold firmware for a specific microcontroller family.
 
-Installs the `firmware-<target>` capability: writes the firmware workspace
-structure, configures the embedded toolchain, and adds the relevant guard rules.",
+A runtime (`embassy`, `esp-idf`) or a target it supports (`esp32s3`, `stm32f401`)
+installs the programs skeleton: target-independent firmware that takes a `Board`,
+tested on the host; the chip's runner is derived from each node's board. A chip
+family name (below) installs that family's own firmware workspace instead.",
         after_long_help = "\
-TARGETS
+RUNTIMES
+  embassy    no_std and async, on esp32, rp2 and stm32 targets
+  esp-idf    std Rust on ESP-IDF (the program builds as a library; no bring-up yet)
+
+CHIP FAMILIES
   rp2040     Raspberry Pi RP2040 — Embassy + probe-rs      → firmware/rp2040/
   rp2350     Raspberry Pi RP2350 — Embassy + probe-rs      → firmware/rp2350/
   stm32      STM32 family — Embassy HAL                    → firmware/stm32/
@@ -394,8 +400,9 @@ TARGETS
   nrf52      nRF52 family — Embassy HAL                    → firmware/nrf52/  (not available yet)
 
 EXAMPLES
-  fid add firmware rp2040
-  fid add firmware rp2350"
+  fid add firmware embassy
+  fid add firmware esp32s3
+  fid add firmware rp2040"
     )]
     Firmware {
         /// Board target: rp2040 | rp2350 | stm32 | esp32c6 | esp32c6-idf | nrf52
@@ -583,12 +590,51 @@ fn add_named_app(target: &str, name: &str, icons: bool) -> Result<()> {
     capability::install_named_app(def, &root, &cfg.product.name, name, framework)
 }
 
-fn add_firmware(target: &str) -> Result<()> {
-    let cap_id = match target {
+/// What `fid add firmware <name>` means.
+#[derive(Debug, PartialEq, Eq)]
+enum Firmware {
+    /// A chip family's own workspace, from the capability of that name. These names
+    /// keep the meaning they had before runtimes were data.
+    Legacy(&'static str),
+    /// A runtime, or the runtime that supports a target: the programs skeleton, the
+    /// part of a product that does not depend on the chip.
+    Runtime(String),
+}
+
+fn legacy_firmware(name: &str) -> Option<&'static str> {
+    Some(match name {
         "rp2040" => "firmware-rp2040",
         "stm32" => "firmware-stm32",
         "esp32c6" => "firmware-esp32c6",
         "esp32c6-idf" => "firmware-esp32c6-idf",
+        _ => return None,
+    })
+}
+
+/// A runtime named by id, or by a target it supports; the chip names above come
+/// first so that they keep their meaning.
+fn resolve_firmware(
+    name: &str,
+    runtimes: &std::collections::BTreeMap<String, crate::runtimes::Runtime>,
+    targets: &std::collections::BTreeMap<String, crate::targets::Target>,
+) -> Option<Firmware> {
+    if let Some(cap) = legacy_firmware(name) {
+        return Some(Firmware::Legacy(cap));
+    }
+    if runtimes.contains_key(name) {
+        return Some(Firmware::Runtime(name.to_string()));
+    }
+    let family = &targets.get(name)?.family;
+    // The runtime with a bring-up for the family first, else the first that lists it.
+    runtimes
+        .values()
+        .filter(|r| r.families.contains(family))
+        .max_by_key(|r| crate::runtimes::bringup(&r.id, family).is_some())
+        .map(|r| Firmware::Runtime(r.id.clone()))
+}
+
+fn add_firmware(name: &str) -> Result<()> {
+    match name {
         "rp2350" => {
             println!(
                 "✦ fid add firmware rp2350\n\n\
@@ -606,13 +652,51 @@ fn add_firmware(target: &str) -> Result<()> {
             );
             return Ok(());
         }
-        other => bail!(
-            "unknown firmware target `{other}`.\n\
-             Supported: rp2040, rp2350, stm32, esp32c6, esp32c6-idf, nrf52.\n\
-             Run `fid add firmware --help` for details."
+        _ => {}
+    }
+    let cwd = env::current_dir().context("getting current directory")?;
+    let root = Config::find_root(&cwd)?;
+    let runtimes = crate::runtimes::library();
+    let targets = crate::targets::library(&root)?;
+    match resolve_firmware(name, &runtimes, &targets) {
+        Some(Firmware::Legacy(cap)) => install_capability(cap),
+        Some(Firmware::Runtime(id)) => {
+            install_capability("firmware-programs")?;
+            println!("{}", runtime_summary(&runtimes[&id], &targets));
+            Ok(())
+        }
+        None => bail!(
+            "unknown firmware `{name}`.\n\
+             A runtime: {}. A target: {}. A chip family: rp2040, stm32, esp32c6, esp32c6-idf.\n\
+             Run `fid add firmware --help` for details.",
+            runtimes.keys().cloned().collect::<Vec<_>>().join(", "),
+            targets.keys().cloned().collect::<Vec<_>>().join(", ")
         ),
-    };
-    install_capability(cap_id)
+    }
+}
+
+/// What a runtime runs on, for the person who just added it.
+fn runtime_summary(
+    r: &crate::runtimes::Runtime,
+    targets: &std::collections::BTreeMap<String, crate::targets::Target>,
+) -> String {
+    let on: Vec<String> = targets
+        .values()
+        .filter(|t| r.families.contains(&t.family))
+        .map(|t| {
+            let ready = t.hal.get(&r.id).is_some_and(|h| !h.deps.is_empty())
+                && crate::runtimes::bringup(&r.id, &t.family).is_some();
+            format!("{}{}", t.id, if ready { "" } else { " (library only)" })
+        })
+        .collect();
+    format!(
+        "\nruntime `{}`: {}\n  runs on: {}\n  A node names it as `runtime = \"{}\"` and a board module whose target is one \
+         of these; the runner is derived by `fid build`.",
+        r.id,
+        r.description,
+        on.join(", "),
+        r.id
+    )
 }
 
 fn add_module(name: &str) -> Result<()> {
@@ -666,4 +750,62 @@ fn install_capability_with(
     })?;
 
     capability::install_with(def, &root, &cfg.product.name, icon_library)
+}
+
+#[cfg(test)]
+mod firmware_tests {
+    use super::*;
+
+    fn libs() -> (
+        std::collections::BTreeMap<String, crate::runtimes::Runtime>,
+        std::collections::BTreeMap<String, crate::targets::Target>,
+    ) {
+        (
+            crate::runtimes::library(),
+            crate::targets::library(std::path::Path::new("/nonexistent")).unwrap(),
+        )
+    }
+
+    #[test]
+    fn a_chip_family_keeps_its_meaning_a_runtime_and_a_target_name_the_runtime() {
+        let (r, t) = libs();
+        // The names that predate runtimes as data still install their own workspace,
+        // even where a target of the same id exists.
+        assert_eq!(
+            resolve_firmware("esp32c6", &r, &t),
+            Some(Firmware::Legacy("firmware-esp32c6"))
+        );
+        assert_eq!(
+            resolve_firmware("rp2040", &r, &t),
+            Some(Firmware::Legacy("firmware-rp2040"))
+        );
+        // A runtime is itself; a target that has no chip-family capability is
+        // the runtime that has a bring-up for it.
+        assert_eq!(
+            resolve_firmware("embassy", &r, &t),
+            Some(Firmware::Runtime("embassy".into()))
+        );
+        assert_eq!(
+            resolve_firmware("esp32s3", &r, &t),
+            Some(Firmware::Runtime("embassy".into()))
+        );
+        assert_eq!(
+            resolve_firmware("stm32f401", &r, &t),
+            Some(Firmware::Runtime("embassy".into()))
+        );
+        assert_eq!(resolve_firmware("avr", &r, &t), None);
+    }
+
+    #[test]
+    fn the_summary_names_what_a_runtime_runs_on_and_what_is_not_ready() {
+        let (r, t) = libs();
+        let embassy = runtime_summary(&r["embassy"], &t);
+        assert!(
+            embassy.contains("esp32s3, ") || embassy.contains(", esp32s3"),
+            "{embassy}"
+        );
+        assert!(!embassy.contains("library only"), "{embassy}");
+        let idf = runtime_summary(&r["esp-idf"], &t);
+        assert!(idf.contains("esp32c6 (library only)"), "{idf}");
+    }
 }
