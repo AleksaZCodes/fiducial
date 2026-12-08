@@ -257,8 +257,12 @@ pub fn render_workspace(g: &Group) -> String {
         .iter()
         .map(|u| format!("  \"{}\",", u.name))
         .collect();
+    // Resolver 3 picks the newest release of each crate that the installed compiler
+    // can build, so a chip crate that has moved on to a newer compiler than the
+    // toolchain a family installs (the Xtensa one lags the stable channel) resolves
+    // to the release before it, not to a build error.
     format!(
-        "# Derived by fid build — do not edit.\n[workspace]\nresolver = \"2\"\nmembers = [\n{}\n]\n",
+        "# Derived by fid build — do not edit.\n[workspace]\nresolver = \"3\"\nmembers = [\n{}\n]\n",
         members.join("\n")
     )
 }

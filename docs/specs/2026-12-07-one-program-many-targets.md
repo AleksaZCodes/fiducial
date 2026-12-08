@@ -374,3 +374,10 @@ sectors, at least two, past the image limit, clear of the config region.
   declaration. It is its own piece (a `bus` wire shape in the hardware file, the
   module library's I²C and UART pin roles, and the board's driver), and no step of
   the product uses either bus.
+- **A chip crate newer than the toolchain.** CI found that `esp-metadata-generated`
+  0.7 needs rustc 1.100 while the Xtensa toolchain `espup` installs is a 1.97
+  nightly, so a fresh resolution failed. The derived group workspace now uses
+  resolver 3, which picks the newest release each crate has that the installed
+  compiler can build. This is the answer to "pin the esp channel": no pin to
+  maintain, and a family whose toolchain lags resolves to older crates, not to an
+  error.
