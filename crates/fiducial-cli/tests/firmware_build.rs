@@ -501,3 +501,48 @@ fn an_esp32s3_unit_links_when_the_xtensa_toolchain_is_installed() {
     assert!(out.status.success(), "{t}");
     assert!(t.contains("✓ example-esp32s3-esp32-s3-devkitc-1"), "{t}");
 }
+
+#[test]
+fn an_stm32_unit_links_a_binary_with_its_analog_and_digital_nets() {
+    if !has_target("thumbv7em-none-eabihf") {
+        eprintln!("skipped: thumbv7em-none-eabihf is not installed");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = product(tmp.path());
+    std::fs::write(
+        root.join("hardware/f4.toml"),
+        "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n\n[[module]]\nid = \"mcu\"\npart = \"nucleo-f401re\"\n\n\
+         [[wire]]\nnet = \"led\"\nuse = \"output\"\nends = [\"mcu.D13\", \"mcu.GND\"]\n\n\
+         [[wire]]\nnet = \"light\"\nuse = \"analog-in\"\nends = [\"mcu.A3\", \"mcu.GND\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("topology.toml"),
+        "[[system]]\nid = \"site\"\nnodes = [\"e\"]\n\n[[node]]\nid = \"e\"\nkind = \"mcu\"\nruntime = \"embassy\"\nfirmware = \"example\"\nhardware = \"hardware/f4.toml\"\ninterfaces = []\n",
+    )
+    .unwrap();
+
+    let out = run(&root, &["build", "e"]);
+    let t = text(&out);
+    assert!(out.status.success(), "{t}");
+    assert!(t.contains("✓ example-stm32f401-nucleo-f401re"), "{t}");
+
+    let ws = root.join("firmware/.build/rustup-stable");
+    let unit = ws.join("example-stm32f401-nucleo-f401re");
+    // PB0 is gpio 16, the ADC1 channel the board's A3 reaches.
+    let board_rs = std::fs::read_to_string(unit.join("src/board.rs")).unwrap();
+    assert!(board_rs.contains("peripherals::PB0::steal()"), "{board_rs}");
+    assert!(
+        board_rs.contains("pub const CHANNELS: usize = 1;"),
+        "{board_rs}"
+    );
+    // The image may take the first 128 KiB: the next two sectors are the storage.
+    let memory = std::fs::read_to_string(unit.join("memory.x")).unwrap();
+    assert!(
+        memory.contains("LENGTH = 0x20000") && memory.contains("LENGTH = 96K"),
+        "{memory}"
+    );
+    let elf = ws.join("target/thumbv7em-none-eabihf/release/example-stm32f401-nucleo-f401re");
+    assert!(elf.exists(), "no {}", elf.display());
+}

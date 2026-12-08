@@ -117,9 +117,9 @@ delay, the clock, the reset reason, the target's facts and the identity
 nets; otherwise derive says which two disagree.
 
 `fid build` also refuses an image larger than the target allows (the row's
-`image_kib`, else up to where the config region begins). Today the ESP32 and RP2
-families have a bring-up under `embassy`; the STM32 row builds the program as a
-library until its own arrives.
+`image_kib`, else up to where the config region begins). Today the ESP32, RP2 and
+STM32 families have a bring-up under `embassy`; the `esp-idf` runtime builds the
+program as a library until its own arrives.
 
 `--features` names Cargo features of the program, and each program that declares
 one receives it: a test build that swaps a sensor for a simulated one is a
@@ -128,6 +128,6 @@ feature, not a second program.
 ## Not here yet
 
 The network stack for a node with an IP interface, a bus declaration for serial
-and I²C, an analog net on a chip's second ADC (not readable with Wi-Fi on), the `esp-idf` runtime's build, and the STM32 bring-up
+and I²C, an analog net on a chip's second ADC (not readable with Wi-Fi on), and the `esp-idf` runtime's build
 (`docs/specs/2026-12-07-one-program-many-targets.md`, part E). `fid flash` on a
 unit with no bring-up needs `--binary`.

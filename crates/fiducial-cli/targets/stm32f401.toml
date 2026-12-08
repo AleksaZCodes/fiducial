@@ -17,9 +17,27 @@ components = ["rust-src", "rustfmt", "clippy"]
 # names one (`no-chip-in-program`); the derived runner does.
 [hal.embassy]
 crates = ["embassy-stm32", "cortex-m", "cortex-m-rt", "panic-probe", "defmt-rtt"]
+deps = [
+  'embassy-stm32 = { version = "0.6", features = ["stm32f401re", "defmt", "time-driver-any"] }',
+  'embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "defmt"] }',
+  'embassy-time = "0.5"',
+  'embassy-sync = { version = "0.7", default-features = false }',
+  'cortex-m = { version = "0.7", features = ["inline-asm", "critical-section-single-core"] }',
+  'cortex-m-rt = "0.7"',
+  'panic-probe = { version = "1.0", features = ["print-defmt"] }',
+  'defmt = "1"',
+  'defmt-rtt = "1"',
+]
+rustflags = ["-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x"]
+# The HAL's init starts the executor's timer: nothing more to do.
+start = ""
+# ADC1: PA0-PA7 (gpio 0-7), PB0-PB1 (16-17), PC0-PC5 (32-37).
+adc1 = [0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 32, 33, 34, 35, 36, 37]
 
 [memory]
 ram_kib = 96
+# Sectors 0-4 (4 x 16 KiB and 64 KiB); the next two hold a program's storage.
+image_kib = 128
 
 [facts]
 adc_bits        = 12
@@ -40,3 +58,8 @@ provision = ["download", "--chip", "{chip}", "--binary-format", "bin", "--base-a
 offset     = 0x60000
 size       = 0x20000
 flash_base = 0x08000000
+
+# Sectors 5 and 6 (128 KiB each, the erase unit of the part's larger sectors).
+[storage]
+offset = 0x20000
+size   = 0x40000
