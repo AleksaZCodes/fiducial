@@ -1,0 +1,7 @@
+id          = "embassy"
+description = "no_std and async: the Embassy executor and timer on the chip's own HAL"
+std         = false
+
+# The runtime runs on a target when the target's family is listed. A new chip in
+# a listed family is a target row, not code here.
+families = ["esp32", "rp2", "stm32"]

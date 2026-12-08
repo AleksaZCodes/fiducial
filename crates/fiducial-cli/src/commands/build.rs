@@ -20,6 +20,8 @@ pub struct Options<'a> {
     pub matrix: bool,
     pub check: bool,
     pub setup: bool,
+    /// Cargo features of the program, forwarded by the runner.
+    pub features: Vec<String>,
 }
 
 pub fn run(o: Options) -> Result<()> {
@@ -76,7 +78,7 @@ pub fn run(o: Options) -> Result<()> {
         }
     }
 
-    firmware::write(&root, &groups)?;
+    firmware::write(&root, &groups, &targets)?;
     println!("✦ fid build — {}", root.join(firmware::BUILD_DIR).display());
     let mut failed = Vec::new();
     for g in &groups {
@@ -88,6 +90,9 @@ pub fn run(o: Options) -> Result<()> {
             cmd.arg(if o.check { "check" } else { "build" });
             cmd.args(["--release", "--quiet", "-p", &u.name, "--target"]);
             cmd.arg(&t.toolchain.triple);
+            if !o.features.is_empty() {
+                cmd.arg("--features").arg(o.features.join(","));
+            }
             if !g.build_std.is_empty() {
                 cmd.arg(format!("-Zbuild-std={}", g.build_std.join(",")));
             }
@@ -102,6 +107,18 @@ pub fn run(o: Options) -> Result<()> {
             );
             if !ok.success() {
                 failed.push(u.name.clone());
+            } else if !o.check {
+                let elf = root
+                    .join(firmware::BUILD_DIR)
+                    .join(&g.name)
+                    .join("target")
+                    .join(&t.toolchain.triple)
+                    .join("release")
+                    .join(&u.name);
+                if let Some(problem) = size_problem(u, t, &elf) {
+                    println!("    ✗ {problem}");
+                    failed.push(u.name.clone());
+                }
             }
         }
     }
@@ -114,6 +131,20 @@ pub fn run(o: Options) -> Result<()> {
         if o.check { "check" } else { "build" }
     );
     Ok(())
+}
+
+/// A linked image that does not fit its target, said in words. `None` when it
+/// fits, when there is no image (a library unit) or when the target states no limit.
+fn size_problem(u: &firmware::Unit, t: &Target, elf: &Path) -> Option<String> {
+    let bytes = std::fs::read(elf).ok()?;
+    let size = firmware::image_bytes(&bytes)?;
+    let limit = t.image_limit()?;
+    (size > limit).then(|| {
+        format!(
+            "{} is {size} bytes in the image; {} allows {limit}. Shrink the program, or choose a part with more flash",
+            u.name, t.id
+        )
+    })
 }
 
 /// The commands that would install what the chosen units' groups lack.

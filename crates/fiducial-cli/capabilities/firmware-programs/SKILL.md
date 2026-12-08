@@ -55,6 +55,7 @@ nodes of one role share one program.
 fid build --list         # the units and their toolchain groups
 fid build node_a         # the unit a node runs (or a program name; none = all)
 fid build --check        # type-check only
+fid build node_a --features sim   # a Cargo feature of the program, through the runner
 fid build --setup        # install the toolchains and targets the units need
 fid build --matrix       # the groups as JSON, for a CI matrix
 ```
@@ -85,9 +86,44 @@ are never read from the repository, never printed, and the region reaches the
 tool through a private temporary file. The node reads the region with
 `fiducial_board::config::Config::parse`.
 
+## Runtimes and the board a program gets
+
+A unit's runtime (`runtime = "embassy"` on the node; that is the default) says how
+the program runs on the target. It is data (`runtimes/<id>.toml`): the target
+families it supports. A node whose board is on a family its runtime does not
+support is refused by name.
+
+For a family with a bring-up, the runner is a **binary**. Its dependencies, link
+flags and start-up line come from the target's row (`[hal.<runtime>]`), pinned
+there because the crates for one chip move together, and its `Board` is built
+from the unit's nets: every `[[wire]]` of the node's hardware file with a `use`
+and an end on the controller is a net the program can ask for by name, on the pin
+the module library gives it.
+
+| `use` | The program asks for | Built as |
+|---|---|---|
+| `output`, `switched-supply` | `board.output(net)` | a push-pull output, low at start |
+| `contact` | `board.input(net)` | an input pulled up, a closed contact reads low |
+| `analog-in` | `board.analog(net)` | not built yet: `NotDeclared(Analog)` |
+
+Serial and I²C are not built yet either, and storage holds nothing and says so
+(`Medium`); a program that needs one fails visibly, never with a wrong value. The
+delay, the clock, the reset reason, the target's facts and the identity
+`fid provision` wrote are real. Two nodes share a unit only if they wire the same
+nets; otherwise derive says which two disagree.
+
+`fid build` also refuses an image larger than the target allows (the row's
+`image_kib`, else up to where the config region begins). Today the ESP32 family
+has a bring-up under `embassy`; the RP2040 and STM32 rows build the program as a
+library until theirs arrives.
+
+`--features` names Cargo features of the program, and each program that declares
+one receives it: a test build that swaps a sensor for a simulated one is a
+feature, not a second program.
+
 ## Not here yet
 
-The network stack for a node with an IP interface comes with the runtimes, and
-so does the runner's bring-up: for now a runner proves the program compiles for
-the target, and `fid flash` needs `--binary` until a runtime links one
-(`docs/specs/2026-12-07-one-program-many-targets.md`, part E).
+The network stack for a node with an IP interface, analog, serial and I²C on a
+chip, the `esp-idf` runtime's build, and the RP2040 and STM32 bring-ups
+(`docs/specs/2026-12-07-one-program-many-targets.md`, part E). `fid flash` on a
+unit with no bring-up needs `--binary`.

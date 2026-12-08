@@ -17,13 +17,31 @@ components = ["rust-src"]
 # The crates that talk to this chip. A firmware program never depends on or
 # names one (`no-chip-in-program`); the derived runner does.
 [hal.embassy]
-crates = ["esp-hal", "esp-rtos", "esp-bootloader-esp-idf", "esp-backtrace", "esp-println"]
+crates = ["esp-hal", "esp-rtos", "esp-bootloader-esp-idf", "esp-backtrace", "esp-println", "esp-storage"]
+# The same crates as the C6, with this chip's feature. The Xtensa toolchain is
+# not installable where this was written, so this row is built only by CI.
+deps = [
+  'esp-hal = { version = "1.2", features = ["esp32s3", "defmt", "unstable"] }',
+  'esp-rtos = { version = "0.4", features = ["esp32s3", "embassy", "defmt"] }',
+  'esp-bootloader-esp-idf = { version = "0.6", features = ["esp32s3"] }',
+  'esp-backtrace = { version = "0.20", features = ["esp32s3", "panic-handler", "defmt"] }',
+  'esp-println = { version = "0.18", features = ["esp32s3", "defmt-espflash"] }',
+  'esp-storage = { version = "0.10", features = ["esp32s3"] }',
+  'embassy-executor = { version = "0.10", default-features = false }',
+  'embassy-time = { version = "0.5", default-features = false }',
+  'defmt = "1"',
+]
+rustflags = ["-C", "link-arg=-Tlinkall.x", "-C", "link-arg=-Tdefmt.x"]
+start = "esp_rtos::start(timg0.timer0);"
 
 [hal.esp-idf]
 crates = ["esp-idf-svc", "esp-idf-hal", "esp-idf-sys"]
 
 [memory]
 ram_kib = 512
+# The default partition table gives the application 1 MiB; a larger image does not
+# flash with it.
+image_kib = 1024
 
 [facts]
 adc_bits        = 12

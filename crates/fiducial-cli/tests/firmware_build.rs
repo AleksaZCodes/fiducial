@@ -81,6 +81,9 @@ fn product(tmp: &Path) -> PathBuf {
         ),
     )
     .unwrap();
+    // The runners of one group share a workspace, so every build resolves all of
+    // them: the platform's crates come from this checkout for all of them.
+    build_against_this_checkout(&root);
     root
 }
 
@@ -379,4 +382,103 @@ fn provision_derives_what_a_node_needs_and_writes_the_region() {
     );
     assert!(o.status.success(), "{}", text(&o));
     assert!(out.exists() && !Path::new(&format!("{}.args", rec.display())).exists());
+}
+
+/// The runner depends on the platform's own version, which is not published until
+/// this one is: build against this checkout.
+fn build_against_this_checkout(root: &Path) {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    std::fs::create_dir_all(root.join(".cargo")).unwrap();
+    std::fs::write(
+        root.join(".cargo/config.toml"),
+        format!(
+            "[patch.crates-io]\nfiducial-board = {{ path = \"{0}/crates/fiducial-board\" }}\nfiducial-core = {{ path = \"{0}/crates/fiducial-core\" }}\nfiducial-protocol = {{ path = \"{0}/crates/fiducial-protocol\" }}\n",
+            repo.display()
+        ),
+    )
+    .unwrap();
+}
+
+fn has_target(triple: &str) -> bool {
+    Command::new("rustup")
+        .args(["+stable", "target", "list", "--installed"])
+        .output()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .any(|l| l.trim() == triple)
+        })
+        .unwrap_or(false)
+}
+
+#[test]
+fn an_esp32_unit_links_a_binary_with_the_boards_nets() {
+    if !has_target("riscv32imac-unknown-none-elf") {
+        eprintln!("skipped: riscv32imac-unknown-none-elf is not installed");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = product(tmp.path());
+    // The node's board wires a net to a pin: D4 is GPIO22 on the XIAO.
+    std::fs::write(
+        root.join("hardware/c6.toml"),
+        "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n\n[[module]]\nid = \"mcu\"\npart = \"seeed-xiao-esp32c6\"\n\n\
+         [[wire]]\nnet = \"valve\"\nuse = \"output\"\nends = [\"mcu.D4\", \"mcu.GND\"]\n",
+    )
+    .unwrap();
+
+    let out = run(&root, &["build", "d"]);
+    let t = text(&out);
+    assert!(out.status.success(), "{t}");
+    assert!(t.contains("✓ example-esp32c6-seeed-xiao-esp32c6"), "{t}");
+
+    let ws = root.join("firmware/.build/rustup-stable");
+    let unit = ws.join("example-esp32c6-seeed-xiao-esp32c6");
+    let unit_rs = std::fs::read_to_string(unit.join("src/unit.rs")).unwrap();
+    assert!(
+        unit_rs
+            .contains("Net { name: \"valve\", usage: Usage::Output, pin: \"D4\", gpio: Some(22) }"),
+        "{unit_rs}"
+    );
+    let cfg = std::fs::read_to_string(ws.join(".cargo/config.toml")).unwrap();
+    assert!(cfg.contains("riscv32imac-unknown-none-elf"), "{cfg}");
+    // A binary, not a library: it is an ELF, and the build said whether it fits.
+    let elf =
+        ws.join("target/riscv32imac-unknown-none-elf/release/example-esp32c6-seeed-xiao-esp32c6");
+    let bytes = std::fs::read(&elf).unwrap_or_else(|_| panic!("no {}", elf.display()));
+    assert_eq!(&bytes[..4], b"\x7FELF");
+}
+
+/// The ESP32-S3 is Xtensa, which only `espup` installs: this runs where it is,
+/// and is skipped where it is not (the CI job that installs it runs it).
+#[test]
+fn an_esp32s3_unit_links_when_the_xtensa_toolchain_is_installed() {
+    let have = Command::new("rustup")
+        .args(["toolchain", "list"])
+        .output()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .any(|l| l.starts_with("esp"))
+        })
+        .unwrap_or(false);
+    if !have {
+        eprintln!("skipped: no `esp` toolchain (espup install)");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = product(tmp.path());
+    std::fs::write(
+        root.join("hardware/s3.toml"),
+        "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n\n[[module]]\nid = \"mcu\"\npart = \"esp32-s3-devkitc-1\"\n\n\
+         [[wire]]\nnet = \"valve\"\nuse = \"output\"\nends = [\"mcu.GPIO5\", \"mcu.GND\"]\n",
+    )
+    .unwrap();
+    let out = run(&root, &["build", "c"]);
+    let t = text(&out);
+    assert!(out.status.success(), "{t}");
+    assert!(t.contains("✓ example-esp32s3-esp32-s3-devkitc-1"), "{t}");
 }

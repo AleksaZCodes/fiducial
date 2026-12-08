@@ -1,0 +1,9 @@
+id          = "esp-idf"
+description = "std on ESP-IDF: FreeRTOS, the C SDK and Rust's std through esp-idf-svc"
+std         = true
+
+families = ["esp32"]
+
+# Not built yet: the build needs ESP-IDF itself and a pinned nightly, and nothing
+# here has run it. A unit with this runtime compiles its program for the target
+# and links nothing.
