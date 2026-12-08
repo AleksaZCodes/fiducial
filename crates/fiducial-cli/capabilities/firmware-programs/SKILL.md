@@ -106,8 +106,12 @@ the module library gives it.
 | `contact` | `board.input(net)` | an input pulled up, a closed contact reads low |
 | `analog-in` | `board.analog(net)` | millivolts on the first ADC, calibrated; a pin on the second ADC: `NotDeclared(Analog)` |
 
-Serial and I²C are not built yet either, and storage holds nothing and says so
-(`Medium`); a program that needs one fails visibly, never with a wrong value. The
+`board.storage()` is a key-value map in the target's `[storage]` sectors that
+survives power loss (a value up to 223 bytes under a name of up to 32; a larger
+one is `NoRoom`). A target with no `[storage]` holds nothing and says so
+(`Medium`). Serial and I²C are not built: a hardware file declares no bus, so
+there is no name to ask for; a program that needs one fails visibly with
+`NotDeclared`, never with a wrong value. The
 delay, the clock, the reset reason, the target's facts and the identity
 `fid provision` wrote are real. Two nodes share a unit only if they wire the same
 nets; otherwise derive says which two disagree.
@@ -123,7 +127,7 @@ feature, not a second program.
 
 ## Not here yet
 
-The network stack for a node with an IP interface, serial, I²C and storage on a
-chip, an analog net on a chip's second ADC (not readable with Wi-Fi on), the `esp-idf` runtime's build, and the RP2040 and STM32 bring-ups
+The network stack for a node with an IP interface, a bus declaration for serial
+and I²C, an analog net on a chip's second ADC (not readable with Wi-Fi on), the `esp-idf` runtime's build, and the RP2040 and STM32 bring-ups
 (`docs/specs/2026-12-07-one-program-many-targets.md`, part E). `fid flash` on a
 unit with no bring-up needs `--binary`.

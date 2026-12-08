@@ -19,6 +19,9 @@ name = "fiducial_board"
 [features]
 default = []
 std     = ["fiducial-core/std", "fiducial-protocol/std"]
+# `Storage` over NOR flash (`flash::FlashKv`). A board that keeps values across
+# power loss turns it on; a program never does.
+flash-storage = ["dep:sequential-storage", "dep:embassy-futures", "dep:embedded-storage-async", "dep:embedded-storage"]
 
 [dependencies]
 fiducial-core        = { workspace = true }
@@ -26,3 +29,7 @@ fiducial-protocol    = { workspace = true }
 embedded-hal         = { workspace = true }
 embedded-hal-async   = { workspace = true }
 embedded-io-async    = { workspace = true }
+sequential-storage   = { workspace = true, optional = true }
+embassy-futures      = { workspace = true, optional = true }
+embedded-storage-async = { workspace = true, optional = true }
+embedded-storage       = { workspace = true, optional = true }

@@ -48,6 +48,18 @@ pub struct Target {
     /// Where `fid provision` writes a node's identity.
     #[serde(default)]
     pub config: Option<ConfigRegion>,
+    /// Flash a program's `Storage` may use: whole erase sectors, at least two.
+    #[serde(default)]
+    pub storage: Option<StorageRegion>,
+}
+
+/// The flash region a board's `Storage` keeps values in.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StorageRegion {
+    /// Bytes from the start of flash, on an erase-sector boundary.
+    pub offset: u32,
+    pub size: u32,
 }
 
 /// The flasher a connection uses, and the arguments it is given.
@@ -344,6 +356,20 @@ impl Target {
             }
             _ => {}
         }
+        if let Some(st) = &self.storage {
+            let end = st.offset.checked_add(st.size);
+            if st.offset % 4096 != 0 || st.size % 4096 != 0 || st.size < 8192 {
+                out.push("storage must be whole 4 KiB sectors, at least two".into());
+            } else if end.is_none() {
+                out.push("storage.offset + size overflows".into());
+            } else if self.image_limit().is_some_and(|l| u64::from(st.offset) < l) {
+                out.push("storage starts inside the space the image may take".into());
+            } else if let (Some(c), Some(end)) = (&self.config, end) {
+                if st.offset < c.offset + c.size && c.offset < end {
+                    out.push("storage overlaps the config region".into());
+                }
+            }
+        }
         out
     }
 }
@@ -459,5 +485,23 @@ mod tests {
         std::fs::write(p.join("rp2040.toml"), bad).unwrap();
         let e = library(dir.path()).unwrap_err().to_string();
         assert!(e.contains("curl-bash") && e.contains("ram_kib"), "{e}");
+    }
+
+    #[test]
+    fn a_storage_region_must_be_whole_sectors_clear_of_the_image_and_the_config() {
+        let row = include_str!("../targets/esp32c6.toml");
+        let with = |o: &str, z: &str| {
+            let t: Target = toml::from_str(
+                &row.replace("offset = 0x3FD000", &format!("offset = {o}"))
+                    .replace("size   = 0x2000", &format!("size   = {z}")),
+            )
+            .unwrap();
+            t.problems()
+        };
+        assert!(with("0x3FD000", "0x2000").is_empty());
+        assert!(with("0x3FD800", "0x2000")[0].contains("whole 4 KiB sectors"));
+        assert!(with("0x3FD000", "0x1000")[0].contains("whole 4 KiB sectors"));
+        assert!(with("0xFE000", "0x2000")[0].contains("inside the space the image"));
+        assert!(with("0x3FE000", "0x2000")[0].contains("overlaps the config"));
     }
 }
