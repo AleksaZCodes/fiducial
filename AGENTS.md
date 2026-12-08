@@ -491,6 +491,7 @@ not keep. This table is generated from the registry that enforces that rule:
 | `storage` | Object storage: put, get, signed URLs | `none`, `r2`, `supabase-storage` | `s3` |
 | `deploy` | Where the product ships and how a release is promoted | `none`, `cloudflare`, `compose` | `vercel`, `fly` |
 | `tunnel` | How a self-hosted machine is reached from the internet, outbound only | `none`, `cloudflare` | `tailscale-funnel`, `frp` |
+| `dns` | A name kept pointing at a self-hosted machine's current LAN address | `none`, `cloudflare` | `route53`, `rfc2136` |
 | `email` | Transactional email: send, template, verify a domain | `none`, `resend` | `ses`, `cloudflare-email` |
 | `newsletter` | Subscriber list management: subscribe, unsubscribe, status | `none`, `resend` | — |
 | `errors` | Error tracking and diagnostics | `none` | `sentry`, `workers-analytics` |

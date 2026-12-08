@@ -3729,6 +3729,7 @@ fn run_fid_compose(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
     if plan.broker.is_some() {
         owed.extend(["deploy/mosquitto/mosquitto.conf", "deploy/mosquitto/acl"]);
     }
+    owed.extend(crate::compose::discovery_outputs(&plan));
     let missing: Vec<&str> = owed
         .into_iter()
         .filter(|o| !pipeline.outputs.iter().any(|x| x == o))

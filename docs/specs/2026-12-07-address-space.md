@@ -156,3 +156,16 @@ Shipped in pieces, each its own release:
   **Not run:** Caddy and `cloudflared` in Docker (the sites are checked as text
   and the ordering as a regex corpus against the resolver); the tunnel needs a
   Cloudflare account.
+- **0.59.0** — discovery on a bus: `[[bus]] discovery = ["mdns", "dns",
+  "last-known"]` (validated: known, no repeats, only on a bus with a broker),
+  `[deploy] deployment` (a DNS label; default the product), and the adapter
+  contract `dns` (`none`, `cloudflare`; candidates `route53`, `rfc2136`).
+  `mdns` derives an Avahi service on the host network with its own host name and
+  an `_mqtt._tcp` record carrying product and deployment; `dns` derives a small
+  updater that keeps the declared non-`.local` LAN hosts at the machine's LAN
+  address; `last-known` derives nothing. `fid provision` writes the way list and
+  names into a node, never an address. **Departure from the text above:** an
+  mDNS host name is one label, so a second deployment is
+  `<deployment>-<slug>.local`, not `<deployment>.<slug>.local`. **Not run:** the
+  Avahi image (`ydkn/avahi`) and the Cloudflare calls were not run (no Docker, no
+  account); the node-side resolver is firmware runtime work (part E).

@@ -5,6 +5,9 @@ executor = "fid-compose"
 #
 #   "deploy/mosquitto/mosquitto.conf",
 #   "deploy/mosquitto/acl",
+#
+# and, for a bus with `discovery`: deploy/avahi/avahi-daemon.conf and
+# deploy/avahi/mqtt.service (mdns), deploy/dns/update.sh (dns).
 outputs  = [
   "deploy/compose.yaml",
   "deploy/Caddyfile",

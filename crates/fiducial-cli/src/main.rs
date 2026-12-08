@@ -1013,9 +1013,10 @@ EXIT CODES
     Provision {
         /// The node
         node: String,
-        /// The deployment this node belongs to
+        /// The deployment this node belongs to (default: [deploy] deployment,
+        /// else the product name)
         #[arg(long)]
-        deployment: String,
+        deployment: Option<String>,
         /// A value, as key=value (repeatable)
         #[arg(long = "set")]
         set: Vec<String>,

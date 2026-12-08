@@ -595,11 +595,11 @@ checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 
 [[package]]
 name = "fiducial"
-version = "0.58.0"
+version = "0.59.0"
 
 [[package]]
 name = "fiducial-adapters"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -616,7 +616,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-board"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "embedded-hal",
  "embedded-hal-async",
@@ -627,7 +627,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-cli"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -657,11 +657,11 @@ dependencies = [
 
 [[package]]
 name = "fiducial-core"
-version = "0.58.0"
+version = "0.59.0"
 
 [[package]]
 name = "fiducial-declare"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "ed25519-dalek",
  "hex",
@@ -676,7 +676,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-eda"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "fiducial-geometry",
  "serde",
@@ -685,14 +685,14 @@ dependencies = [
 
 [[package]]
 name = "fiducial-geometry"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "fiducial-identity"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "ed25519-dalek",
  "fiducial-core",
@@ -701,7 +701,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-mesh"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "fiducial-geometry",
  "libm",
@@ -709,11 +709,11 @@ dependencies = [
 
 [[package]]
 name = "fiducial-model"
-version = "0.58.0"
+version = "0.59.0"
 
 [[package]]
 name = "fiducial-ota"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "ed25519-dalek",
  "fiducial-protocol",
@@ -724,25 +724,25 @@ dependencies = [
 
 [[package]]
 name = "fiducial-protocol"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "fiducial-quantity"
-version = "0.58.0"
+version = "0.59.0"
 
 [[package]]
 name = "fiducial-rt"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "fiducial-sim"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "embedded-hal",
  "embedded-hal-async",
@@ -755,7 +755,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-tauri"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "fiducial-protocol",
  "serde",
@@ -765,7 +765,7 @@ dependencies = [
 
 [[package]]
 name = "fiducial-wasm"
-version = "0.58.0"
+version = "0.59.0"
 dependencies = [
  "fiducial-core",
  "ts-rs",
