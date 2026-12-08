@@ -33,6 +33,8 @@
 //! every device's `up` topics and write its `down` topics. Grants a product
 //! stores beyond that are runtime data and are not enumerated here.
 
+mod space;
+
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -67,6 +69,8 @@ pub struct Service {
     pub healthcheck: Option<String>,
     /// Extra lines, already indented, for what the generic fields cannot say.
     pub extra: String,
+    pub command: Option<String>,
+    pub labels: Vec<(String, String)>,
 }
 
 /// The facts the derivation reads, gathered once.
@@ -87,6 +91,9 @@ pub struct Plan {
     pub services: Vec<Service>,
     pub proxy: String,
     pub proxy_port: u16,
+    /// Hosts and mounts, when the product declares an address space: one site
+    /// per host, in place of the single proxied site above.
+    pub space: Option<space::SpacePlan>,
     /// The MQTT broker, when the topology declares one.
     pub broker: Option<Broker>,
     pub devices: Vec<String>,
@@ -243,11 +250,27 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
         }
         let health = (*app == proxy)
             .then(|| format!("wget -q --spider http://127.0.0.1:{proxy_port}/healthz || exit 1"));
+        // With an address space, a unit's trust decides what it shares: a shared
+        // unit reads the product's secrets by their plain names; an isolated one
+        // reads its own, named for it, so a cookie one signs the others cannot.
+        let isolated = crate::address::Space::is_declared(config)
+            && config.apps.get(app).is_some_and(|a| a.trust == "isolated");
+        if crate::address::Space::is_declared(config) && config.apps.contains_key(app) {
+            env.push((
+                "APP_TRUST".into(),
+                if isolated { "isolated" } else { "shared" }.into(),
+            ));
+        }
         let mut extra = String::new();
         if !secrets.is_empty() {
             extra.push_str("      # Secrets, never written here — set them in deploy/.env:\n");
             for name in &secrets {
-                extra.push_str(&format!("      {name}: ${{{name}}}\n"));
+                if isolated {
+                    let own = format!("{name}_{}", app.to_ascii_uppercase().replace('-', "_"));
+                    extra.push_str(&format!("      {name}: ${{{own}}}\n"));
+                } else {
+                    extra.push_str(&format!("      {name}: ${{{name}}}\n"));
+                }
             }
         }
         services.push(Service {
@@ -260,6 +283,8 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
             depends_on: depends,
             healthcheck: health,
             extra,
+            command: None,
+            labels: Vec::new(),
         });
     }
 
@@ -284,6 +309,8 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
                     .into(),
             ),
             extra: String::new(),
+            command: None,
+            labels: Vec::new(),
         });
     }
     if ollama {
@@ -297,6 +324,8 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
             depends_on: Vec::new(),
             healthcheck: Some("ollama list || exit 1".into()),
             extra: String::new(),
+            command: None,
+            labels: Vec::new(),
         });
     }
     for x in &d.services {
@@ -330,6 +359,36 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
                     sv.name
                 );
             }
+        }
+    }
+
+    let tunnel = config.adapters.get("tunnel") == Some("cloudflare");
+    let space = space::plan(config, &services, tunnel)?;
+    if let Some(sp) = &space {
+        let public: Vec<&str> = sp
+            .sites
+            .iter()
+            .filter(|x| x.reach == crate::config::Reach::Public)
+            .map(|x| x.name.as_str())
+            .collect();
+        if tunnel && !public.is_empty() {
+            // Outbound only: no port is published for it. Which names it carries
+            // is set where the tunnel is made (a token-managed tunnel); the label
+            // records what this file expects, so adding or removing a public host
+            // shows up here and in that host's Caddy site, and nowhere else.
+            services.push(Service {
+                name: "cloudflared".into(),
+                image: "cloudflare/cloudflared:latest".into(),
+                platform: None,
+                ports: Vec::new(),
+                environment: Vec::new(),
+                volumes: Vec::new(),
+                depends_on: vec![("caddy".to_string(), "service_started")],
+                healthcheck: None,
+                extra: "      # Secret, never written here — set it in deploy/.env:\n      TUNNEL_TOKEN: ${TUNNEL_TOKEN}\n".into(),
+                command: Some("tunnel --no-autoupdate run".into()),
+                labels: vec![("fiducial.public-hosts".into(), public.join(","))],
+            });
         }
     }
 
@@ -386,6 +445,7 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
         services,
         proxy,
         proxy_port,
+        space,
         broker,
         devices,
         topics,
@@ -418,6 +478,8 @@ fn declared(x: &ComposeService) -> Service {
             .collect(),
         healthcheck: (!x.healthcheck.is_empty()).then(|| x.healthcheck.clone()),
         extra,
+        command: None,
+        labels: Vec::new(),
     }
 }
 
@@ -465,6 +527,15 @@ pub fn render_compose(p: &Plan) -> String {
                 s.push_str(&format!("      - {v}\n"));
             }
         }
+        if let Some(c) = &sv.command {
+            s.push_str(&format!("    command: {}\n", q(c)));
+        }
+        if !sv.labels.is_empty() {
+            s.push_str("    labels:\n");
+            for (k, v) in &sv.labels {
+                s.push_str(&format!("      {k}: {}\n", q(v)));
+            }
+        }
         if let Some(h) = &sv.healthcheck {
             s.push_str(&format!(
                 "    healthcheck:\n      test: [\"CMD-SHELL\", {}]\n      interval: 30s\n      timeout: 5s\n      retries: 3\n",
@@ -486,10 +557,16 @@ pub fn render_compose(p: &Plan) -> String {
         // Relative to deploy/, where this file lives.
         s.push_str(&format!("      - ../{dir}:/srv/web:ro\n"));
     }
-    s.push_str(&format!(
-        "    depends_on:\n      {}:\n        condition: service_healthy\n",
-        p.proxy
-    ));
+    if let Some(sp) = &p.space {
+        for (unit, dir) in &sp.statics {
+            s.push_str(&format!("      - ../{dir}:/srv/{unit}:ro\n"));
+        }
+    } else {
+        s.push_str(&format!(
+            "    depends_on:\n      {}:\n        condition: service_healthy\n",
+            p.proxy
+        ));
+    }
     named.insert("caddy-data".into());
     named.insert("caddy-config".into());
     s.push_str("\nvolumes:\n");
@@ -500,6 +577,9 @@ pub fn render_compose(p: &Plan) -> String {
 }
 
 pub fn render_caddyfile(p: &Plan) -> String {
+    if let Some(sp) = &p.space {
+        return space::render_caddyfile(p, sp);
+    }
     let tls = if p.acme {
         "    # A public domain: Caddy gets and renews a certificate itself.\n"
     } else {
@@ -867,6 +947,136 @@ depends_on = ["db"]
         assert!(
             e.contains("public certificate is proven over ports 443 and 80"),
             "{e}"
+        );
+    }
+
+    const SPACE: &str = "\n[deploy]\nhttps_port = 8443\nhttp_port = 8080\n\n\
+        [hosts.lan]\nname = \"building.local\"\nreach = \"lan\"\n\n\
+        [apps.web]\nframework = \"astro\"\n[apps.web.deploy]\nstatic_dir = \"apps/web/dist\"\n\n\
+        [apps.server]\nframework = \"hono\"\n\n\
+        [[mounts]]\nhost = \"lan\"\npath = \"/\"\napp = \"web\"\n\n\
+        [[mounts]]\nhost = \"lan\"\npath = \"/api\"\napp = \"server\"\n";
+    const PUBLIC: &str =
+        "\n[hosts.public]\nname = \"building.example.com\"\nreach = \"public\"\n\n\
+        [[mounts]]\nhost = \"public\"\npath = \"/\"\napp = \"web\"\n\n\
+        [[mounts]]\nhost = \"public\"\npath = \"/api\"\napp = \"server\"\n";
+
+    fn space_config(extra: &str, tunnel: &str) -> Config {
+        let mut c = config(&format!("{SPACE}{extra}"));
+        if !tunnel.is_empty() {
+            c.adapters
+                .selected
+                .insert("tunnel".into(), tunnel.to_string());
+        }
+        c
+    }
+
+    #[test]
+    fn a_lan_host_is_one_caddy_site_with_its_mounts_most_specific_first() {
+        let p = plan(&space_config("", ""), Some(&site())).unwrap();
+        let c = render_caddyfile(&p);
+        assert!(c.contains("building.local {\n    tls internal"), "{c}");
+        let api = c.find("reverse_proxy @r0 server:8080").expect(&c);
+        let web = c.find("file_server @r1").expect(&c);
+        assert!(api < web, "/api is tried before /: {c}");
+        assert!(c.contains("@r0 path_regexp r0 ^/api(/.*)?$"), "{c}");
+        assert!(c.contains("root @r1 /srv/web"), "{c}");
+        assert!(
+            c.contains("respond @odd 400") && c.contains("respond \"Not found\" 404"),
+            "{c}"
+        );
+        assert!(
+            !c.contains("Strict-Transport-Security"),
+            "no HSTS on a LAN name: {c}"
+        );
+        // The static build is mounted into Caddy, which waits for nothing.
+        let d = render_compose(&p);
+        assert!(d.contains("../apps/web/dist:/srv/web:ro"), "{d}");
+        assert!(!d.contains("cloudflared"), "{d}");
+    }
+
+    #[test]
+    fn a_public_host_needs_a_tunnel_and_is_refused_by_name_without_one() {
+        let e = plan(&space_config(PUBLIC, "none"), Some(&site()))
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            e.contains("host `public`") && e.contains("tunnel is \"none\""),
+            "{e}"
+        );
+        let e = plan(&space_config(PUBLIC, ""), Some(&site()))
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(e.contains("host `public`"), "{e}");
+    }
+
+    #[test]
+    fn adding_a_public_host_changes_only_the_tunnel_service_and_that_hosts_site() {
+        let lan = plan(&space_config("", "cloudflare"), Some(&site())).unwrap();
+        let both = plan(&space_config(PUBLIC, "cloudflare"), Some(&site())).unwrap();
+        // Compose: the only new service is cloudflared; nothing else moves.
+        let (a, b) = (render_compose(&lan), render_compose(&both));
+        let strip = |s: &str| {
+            let i = s.find("  cloudflared:").unwrap_or(s.len());
+            let j = s[i..].find("\n\n").map(|j| i + j + 2).unwrap_or(s.len());
+            format!("{}{}", &s[..i], &s[j..])
+        };
+        assert_eq!(strip(&b), a, "{b}");
+        assert!(
+            b.contains("fiducial.public-hosts: \"building.example.com\""),
+            "{b}"
+        );
+        assert!(b.contains("TUNNEL_TOKEN: ${TUNNEL_TOKEN}"), "{b}");
+        // Caddy: the LAN site is byte for byte the same; one http site is added.
+        let (ca, cb) = (render_caddyfile(&lan), render_caddyfile(&both));
+        assert!(
+            cb.starts_with(ca.trim_end())
+                || cb.contains(ca.split("# host `lan`").nth(1).unwrap().trim_end()),
+            "{cb}"
+        );
+        assert!(cb.contains("http://building.example.com {"), "{cb}");
+        assert!(
+            cb.contains("Strict-Transport-Security"),
+            "the public site is HTTPS at the edge: {cb}"
+        );
+    }
+
+    #[test]
+    fn the_tunnel_publishes_no_port_and_never_reaches_the_broker() {
+        let p = plan(&space_config(PUBLIC, "cloudflare"), Some(&site())).unwrap();
+        let d = render_compose(&p);
+        let t = &d[d.find("  cloudflared:").unwrap()..];
+        let t = &t[..t.find("\n\n").unwrap_or(t.len())];
+        assert!(!t.contains("ports:") && !t.contains("mosquitto"), "{t}");
+        // Caddy has no site that proxies to the broker, so nothing a tunnel
+        // carries can reach it; the broker's port is the LAN's alone.
+        let c = render_caddyfile(&p);
+        assert!(!c.contains("mosquitto"), "{c}");
+        assert!(d.contains("\"8883:8883\""), "{d}");
+    }
+
+    #[test]
+    fn a_mount_to_nothing_is_named() {
+        let cfg = space_config("\n[apps.ghost]\nframework = \"hono\"\n[[mounts]]\nhost = \"lan\"\npath = \"/g\"\napp = \"ghost\"\n", "");
+        let e = plan(&cfg, Some(&site())).err().unwrap().to_string();
+        assert!(
+            e.contains("unit `ghost`") && e.contains("neither a service"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn an_isolated_unit_reads_secrets_of_its_own() {
+        let mut cfg = space_config("", "");
+        cfg.adapters.selected.insert("auth".into(), "native".into());
+        cfg.apps.get_mut("server").unwrap().trust = "isolated".into();
+        let d = render_compose(&plan(&cfg, Some(&site())).unwrap());
+        assert!(d.contains("APP_TRUST: \"isolated\""), "{d}");
+        assert!(
+            d.contains("SESSION_SECRET: ${SESSION_SECRET_SERVER}"),
+            "{d}"
         );
     }
 }

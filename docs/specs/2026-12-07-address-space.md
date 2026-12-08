@@ -142,3 +142,17 @@ Shipped in pieces, each its own release:
   `Deploy::is_empty` now counts the self-hosted fields too: a product whose
   `[deploy]` held only `host` or `tls` lost the whole block when `fid` wrote
   `fiducial.toml` back.
+- **0.58.0** — the compose adapter implements the model: one Caddy site per
+  host, mounts as `path_regexp` matchers in `Pattern::specificity` order inside
+  a `route` (which Caddy never reorders), static units mounted into Caddy,
+  service units reverse-proxied, dot segments and `//` answered 400. New adapter
+  contract `tunnel` (`none`, `cloudflare`; candidates `tailscale-funnel`, `frp`);
+  a `reach = "public"` host with no tunnel fails derive by name; the tunnel is a
+  `cloudflared` service with no port and no route to the broker. `trust` maps to
+  `APP_TRUST` and, for an isolated unit, its own secret names. A rule fix found
+  on the way: shared units on hosts with no common parent domain were refused
+  even when every host held the same shared units; then no session crosses from
+  one host to another and host-only cookies suffice, so it is allowed.
+  **Not run:** Caddy and `cloudflared` in Docker (the sites are checked as text
+  and the ordering as a regex corpus against the resolver); the tunnel needs a
+  Cloudflare account.
