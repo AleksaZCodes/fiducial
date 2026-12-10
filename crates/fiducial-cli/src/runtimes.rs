@@ -60,6 +60,10 @@ const BRINGUPS: &[(&str, &str, Bringup)] = &[
                     "sdkconfig.defaults",
                     include_str!("../runtimes/esp-idf/esp32/sdkconfig.defaults"),
                 ),
+                (
+                    "src/network.rs",
+                    include_str!("../runtimes/esp-idf/esp32/network.rs"),
+                ),
             ],
         },
     ),

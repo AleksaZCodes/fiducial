@@ -153,6 +153,17 @@ impl Toolchain {
     }
 }
 
+/// One extra component of a runtime's C SDK, as the line `esp-idf-sys` takes
+/// (`{ remote_component = { name = "...", version = "..." } }`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Component {
+    pub line: String,
+    /// The way it is for (`mdns`); the component is left out when no bus lists it.
+    #[serde(default)]
+    pub when_way: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hal {
@@ -175,6 +186,10 @@ pub struct Hal {
     /// `std` runtime has its own triple and builds the standard library.
     #[serde(default)]
     pub toolchain: Option<Toolchain>,
+    /// Extra components the runtime's C SDK is built with, each only when a way
+    /// the unit's buses list needs it (`when_way`), else always.
+    #[serde(default)]
+    pub components: Vec<Component>,
     /// The runner's build dependencies, as `Cargo.toml` lines (`embuild`, for a
     /// runtime whose build script has to pass on what the C SDK produced).
     #[serde(default)]

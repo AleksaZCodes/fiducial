@@ -5,12 +5,14 @@
 //! the target's facts and the provisioned identity are real, and so is an analog
 //! input on the first ADC, read calibrated in millivolts. A serial port and an I²C
 //! bus are not built yet: asking for one is `NotDeclared`, which a program can
-//! report, never a wrong answer. Storage is the chip's NVS partition.
+//! report, never a wrong answer. Storage is the chip's NVS partition, and the
+//! network is Wi-Fi and MQTT through `esp-idf-svc` (`network.rs`).
 
 use std::sync::Arc;
 
 use esp_idf_svc::hal::adc::oneshot::config::{AdcChannelConfig, Calibration};
 use esp_idf_svc::hal::adc::oneshot::{AdcChannelDriver, AdcDriver};
+use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::adc::{attenuation, ADC1};
 use esp_idf_svc::hal::gpio::{AnyIOPin, Input, Output, PinDriver, Pins, Pull};
 use esp_idf_svc::hal::peripherals::Peripherals;
@@ -24,6 +26,7 @@ use fiducial_board::{
     StorageError,
 };
 
+use crate::network::{IdfNetwork, Parts};
 use crate::unit::{self, Usage};
 
 fn net(name: &str, kinds: &[Usage]) -> Option<AnyIOPin<'static>> {
@@ -167,13 +170,16 @@ pub struct IdfBoard {
     reset: ResetReason,
     channels: Vec<(&'static str, Option<Reader>)>,
     timers: Option<EspTaskTimerService>,
+    nvs: EspDefaultNvsPartition,
+    network: Option<IdfNetwork>,
     watching: bool,
 }
 
 impl IdfBoard {
     pub fn new() -> Self {
-        let Peripherals { adc1, pins, .. } =
-            Peripherals::take().expect("the peripherals are taken once, by the runner");
+        let Peripherals {
+            adc1, pins, modem, ..
+        } = Peripherals::take().expect("the peripherals are taken once, by the runner");
         let channels = build_adc(adc1, pins)
             .into_iter()
             .map(|(n, r)| (n, Some(r)))
@@ -190,11 +196,28 @@ impl IdfBoard {
                 unit::CONFIG_SIZE as u32,
             )
         };
+        let timers = EspTaskTimerService::new().ok();
+        // Taken once and shared: storage and the network both live in NVS.
+        let nvs = EspDefaultNvsPartition::take().expect("the default NVS partition");
+        let network = match (EspSystemEventLoop::take(), timers.clone()) {
+            (Ok(sysloop), Some(timers)) => IdfNetwork::new(
+                Parts {
+                    modem,
+                    sysloop,
+                    nvs: nvs.clone(),
+                    timers,
+                },
+                &region,
+            ),
+            _ => IdfNetwork::unavailable(),
+        };
         Self {
             region,
             reset: reset_reason(),
             channels,
-            timers: EspTaskTimerService::new().ok(),
+            timers,
+            nvs,
+            network: Some(network),
             watching: false,
         }
     }
@@ -229,7 +252,7 @@ impl Board for IdfBoard {
     type I2c = Unbuilt;
     type Delay = Delay;
     type Storage = IdfStorage;
-    type Network = fiducial_board::net::NoNetwork;
+    type Network = IdfNetwork;
 
     fn input(&mut self, name: &str) -> Result<Self::Input, NotDeclared> {
         let pin = net(name, &[Usage::Contact]).ok_or(NotDeclared(Kind::Input))?;
@@ -267,13 +290,11 @@ impl Board for IdfBoard {
         Delay(timers.timer_async().expect("a timer for a delay"))
     }
     fn storage(&mut self) -> Self::Storage {
-        let nvs = EspDefaultNvsPartition::take()
-            .ok()
-            .and_then(|p| EspNvs::new(p, "fiducial", true).ok());
-        IdfStorage(nvs)
+        IdfStorage(EspNvs::new(self.nvs.clone(), "fiducial", true).ok())
     }
     fn network(&mut self) -> Self::Network {
-        fiducial_board::net::NoNetwork
+        // The radio is handed over once: a second call gets a network that says so.
+        self.network.take().unwrap_or_else(IdfNetwork::unavailable)
     }
     fn now_ms(&self) -> u64 {
         // SAFETY: a plain read of the microsecond timer.

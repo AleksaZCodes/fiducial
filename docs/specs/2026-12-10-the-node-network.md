@@ -86,7 +86,7 @@ Nothing was run on a board.
 |---|---|---|
 | F1 ✓ 0.67.0 | `fiducial-board::net`: the `Network` part of `Board`, the way list, the resolver and the accept rules; `address` and `public` ways in the bus declaration, `fid provision` writes the Wi-Fi list | host tests |
 | F2 ✓ 0.68.0 | The `esp-idf` bring-up for the ESP32 family: GPIO, ADC, storage, identity, reset reason; the derived std runner; C6 linked, S3 in CI | C6 links |
-| F3 | The node's network on `esp-idf-svc`: Wi-Fi with several networks, the resolver, MQTT over TLS and over WebSocket, SNTP | C6 links |
+| F3 ✓ 0.69.0 | The node's network on `esp-idf-svc`: Wi-Fi with several networks, the resolver, MQTT over TLS and over WebSocket, SNTP | C6 links |
 | F4 | The server's half: the WebSocket listener and `/mqtt` route, the access point, the unpublished 8883 | derived text; Caddy, Mosquitto and NetworkManager not run |
 | F5 | The same `Network` on `embassy`: `esp-radio`, `embassy-net`, `rust-mqtt`, `embedded-tls` | links |
 | F6 | The derived CI workflow from `fid build --matrix` | `fid derive --check` |
@@ -128,3 +128,29 @@ once ESP-IDF is downloaded and built), through `esp-idf-sys` 0.39 and
   and the NVS storage compiled in. **Not verified:** anything running; the
   ESP32-S3 `esp-idf` build (Xtensa, `espup`); the build from a clean machine,
   which a non-gating CI job (`firmware (ESP32-C6, esp-idf)`) now tries.
+
+## Shipped in part F3
+
+An `esp-idf` node now has a `Network`: `runtimes/esp-idf/esp32/network.rs`,
+over `esp-idf-svc`'s async Wi-Fi, SNTP and MQTT client, behind the same
+`fiducial_board::net` traits the program never sees.
+
+- **Wi-Fi:** up to four networks from the config region (`wifi.ssid` and
+  `wifi.<n>.ssid`, with `.password`), tried in order, then SNTP, since TLS needs
+  a clock.
+- **Endpoints** come from `Provisioned::candidates` in the bus's order. Direct
+  ways use `mqtts://` pinned to the provisioned CA; `public` uses `wss://` with
+  the public root bundle; the last good one is stored in NVS (`fid_net`). The
+  port is provisioned (`mqtt.<bus>.port`), default 8883.
+- **mDNS** is a managed IDF component (`espressif/mdns`), fetched from Espressif's
+  registry, so it is added to the build only for a unit whose buses list the
+  `mdns` way (`[hal.esp-idf] components`, `when_way`). The code is behind a cfg
+  and was **not compiled here**: the registry host is not reachable from this
+  container.
+- **Size:** with Wi-Fi, TLS and MQTT the image was 1.19 MiB against the default
+  partition's 1 MiB. The derived `esp-idf` workspace builds `opt-level = "s"`
+  with LTO, and ESP-IDF's C side for size; it links under the limit.
+- **Verified here:** the C6 unit derives and links with the network compiled in.
+  **Not verified:** a connection to any broker; the mDNS build; S3.
+- **Known limit:** the node checks only the A record of an mDNS answer, not the
+  TXT `product`/`deployment` of `accepts`.

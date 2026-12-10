@@ -127,6 +127,13 @@ pinned toolchain the row names (`fid build --setup` installs it); set `IDF_PATH`
 to use a release you already unpacked. The ESP32-S3 row needs `espup` and is built
 only where it is installed.
 
+An `esp-idf` node also has the network: Wi-Fi (up to four provisioned networks),
+SNTP, and MQTT over TLS to the broker, found through the bus's `discovery` ways
+(`address`, `mdns`, `dns`, `public`, `last-known`; `public` is MQTT over
+WebSocket). The program never sees it: the platform connects, publishes and
+subscribes. Building a unit that lists `mdns` fetches the `espressif/mdns`
+component from Espressif's registry. The `embassy` runtime has no network yet.
+
 `--features` names Cargo features of the program, and each program that declares
 one receives it: a test build that swaps a sensor for a simulated one is a
 feature, not a second program.

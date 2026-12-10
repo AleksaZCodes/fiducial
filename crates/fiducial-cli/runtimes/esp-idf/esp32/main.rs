@@ -3,6 +3,7 @@
 use esp_idf_svc::hal::task::block_on;
 
 mod board;
+mod network;
 mod unit;
 
 fn main() {

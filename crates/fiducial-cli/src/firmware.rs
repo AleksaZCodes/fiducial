@@ -47,6 +47,29 @@ pub struct Unit {
     pub nodes: Vec<String>,
     /// The nets the program may ask for by name, each on the board's pin.
     pub nets: Vec<Net>,
+    /// The ways its nodes find a broker, from the buses they connect to (the union
+    /// over the unit's nodes). A way can need something built in: `mdns` needs the
+    /// ESP-IDF mDNS component, which a node that never uses it does not carry.
+    pub ways: Vec<String>,
+}
+
+/// The ways the buses a node connects to give it for finding a broker.
+fn ways_of(t: &Topology, node: &topology::Node) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for b in &t.bus {
+        let joins = b.connect.iter().any(|e| {
+            e.split_once('.')
+                .is_some_and(|(n, i)| n == node.id && node.interfaces.iter().any(|x| x == i))
+        });
+        if joins {
+            for d in &b.discovery {
+                if !v.contains(d) {
+                    v.push(d.clone());
+                }
+            }
+        }
+    }
+    v
 }
 
 /// A net the controller drives or reads: its name, what it is for and the pin
@@ -180,7 +203,7 @@ pub fn units(
             }
         }
         by_key
-            .entry(key)
+            .entry(key.clone())
             .or_insert_with(|| Unit {
                 name: format!("{program}-{}-{board}", tgt.id).replace('_', "-"),
                 program: program.clone(),
@@ -189,9 +212,18 @@ pub fn units(
                 board: board.clone(),
                 nodes: Vec::new(),
                 nets: node_nets,
+                ways: Vec::new(),
             })
             .nodes
             .push(n.id.clone());
+        if let Some(u) = by_key.get_mut(&key) {
+            for w in ways_of(t, n) {
+                if !u.ways.contains(&w) {
+                    u.ways.push(w);
+                }
+            }
+            u.ways.sort();
+        }
     }
     Ok(by_key.into_values().collect())
 }
@@ -267,8 +299,15 @@ pub fn render_workspace(g: &Group) -> String {
     // can build, so a chip crate that has moved on to a newer compiler than the
     // toolchain a family installs (the Xtensa one lags the stable channel) resolves
     // to the release before it, not to a build error.
+    // A std image with Wi-Fi, TLS and MQTT outgrows the 1 MiB application partition
+    // at the default optimisation level, so the ESP-IDF runtime builds for size.
+    let profile = if g.units.iter().any(|u| u.runtime == "esp-idf") {
+        "\n[profile.release]\nopt-level = \"s\"\nlto = \"fat\"\ncodegen-units = 1\n"
+    } else {
+        ""
+    };
     format!(
-        "# Derived by fid build — do not edit.\n[workspace]\nresolver = \"3\"\nmembers = [\n{}\n]\n",
+        "# Derived by fid build — do not edit.\n[workspace]\nresolver = \"3\"\nmembers = [\n{}\n]\n{profile}",
         members.join("\n")
     )
 }
@@ -337,6 +376,22 @@ pub fn render_runner_manifest(r: &Runner) -> String {
             for d in &h.deps {
                 s.push_str(d);
                 s.push('\n');
+            }
+            // A runtime's extra components follow from what the unit's buses ask of it.
+            let comps: Vec<&str> = h
+                .components
+                .iter()
+                .filter(|c| c.when_way.as_ref().is_none_or(|w| u.ways.contains(w)))
+                .map(|c| c.line.as_str())
+                .collect();
+            if !comps.is_empty() {
+                s.push_str(&format!(
+                    "\n[package.metadata.esp-idf-sys]\nextra_components = [\n{}]\n",
+                    comps
+                        .iter()
+                        .map(|l| format!("  {l},\n"))
+                        .collect::<String>()
+                ));
             }
             if !h.build_deps.is_empty() {
                 s.push_str("\n[build-dependencies]\n");
@@ -798,7 +853,7 @@ pub fn write(root: &Path, groups: &[Group], targets: &BTreeMap<String, Target>) 
                     }
                 }
                 None => {
-                    for f in ["main.rs", "board.rs", "unit.rs"] {
+                    for f in ["main.rs", "board.rs", "unit.rs", "network.rs"] {
                         let _ = std::fs::remove_file(src.join(f));
                     }
                     std::fs::write(src.join("lib.rs"), render_runner_source(&r))?;
@@ -910,6 +965,7 @@ mod tests {
             board: board.into(),
             nodes: nodes.iter().map(|s| s.to_string()).collect(),
             nets: Vec::new(),
+            ways: Vec::new(),
         }
     }
 
@@ -965,6 +1021,17 @@ mod tests {
             "{m}"
         );
         assert!(!m.contains("flash-storage"), "{m}");
+        // The mDNS component is fetched only for a unit whose buses list the way.
+        assert!(!m.contains("espressif/mdns"), "{m}");
+        let mut with = u.clone();
+        with.ways = vec!["mdns".into()];
+        let r2 = Runner {
+            unit: &with,
+            target: &t["esp32c6"],
+            package: "program-room",
+            features: &[],
+        };
+        assert!(render_runner_manifest(&r2).contains("espressif/mdns"));
         let (main, board) = render_runner_main(&r).unwrap();
         assert!(main.contains("program_room::run(board)") && !main.contains("no_std"));
         assert!(board.contains("AdcDriver"), "{board}");
