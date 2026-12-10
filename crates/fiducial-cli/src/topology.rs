@@ -164,15 +164,24 @@ pub struct Bus {
     /// Baud rate for `rs485` (and the other serial types).
     #[serde(default)]
     pub baud: Option<u32>,
-    /// How a node finds this bus's broker at run time, in order: `mdns`, `dns`,
-    /// `last-known`. Names and identity, never an address.
+    /// How a node finds this bus's broker at run time, in order: `address`,
+    /// `mdns`, `dns`, `public`, `last-known`. Identity decides which endpoint is
+    /// accepted; a way only finds one.
     #[serde(default)]
     pub discovery: Vec<String>,
+    /// The `address` way's target, `host:port`: the Pi's own access point, or a
+    /// routed LAN with no DNS.
+    #[serde(default)]
+    pub address: Option<String>,
+    /// The `public` way's target: the id of a `[hosts]` entry with
+    /// `reach = "public"`. The node connects to `wss://<its name>/mqtt`.
+    #[serde(default)]
+    pub public: Option<String>,
     pub connect: Vec<String>,
 }
 
 /// The ways a node can find a broker.
-pub const DISCOVERY: [&str; 3] = ["mdns", "dns", "last-known"];
+pub const DISCOVERY: [&str; 5] = ["address", "mdns", "dns", "public", "last-known"];
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -292,6 +301,34 @@ pub fn hardware_files(n: &Node) -> Vec<&String> {
 /// ignored, because a typo that is ignored is a typo nobody sees.
 fn bus_discovery_problems(b: &Bus, out: &mut Vec<String>) {
     let id = &b.id;
+    for (field, set, way) in [
+        ("address", b.address.is_some(), "address"),
+        ("public", b.public.is_some(), "public"),
+    ] {
+        let listed = b.discovery.iter().any(|d| d == way);
+        if set && !listed {
+            out.push(format!(
+                "bus `{id}`: `{field}` is the target of the `{way}` way, and `discovery` does not list it"
+            ));
+        }
+        if listed && !set {
+            out.push(format!(
+                "bus `{id}`: discovery lists `{way}`, which needs `{field}` on the bus"
+            ));
+        }
+    }
+    if let Some(a) = &b.address {
+        let ok = a.rsplit_once(':').is_some_and(|(h, p)| {
+            !h.is_empty()
+                && !h.contains(char::is_whitespace)
+                && p.parse::<u16>().is_ok_and(|p| p > 0)
+        });
+        if !ok {
+            out.push(format!(
+                "bus `{id}`: `address` is `host:port` (a name or an IPv4 address, and a port), not `{a}`"
+            ));
+        }
+    }
     if b.discovery.is_empty() {
         return;
     }
@@ -1364,6 +1401,20 @@ connect = ["plc.uart1", "drive.uart1"]
             out
         };
         assert!(t("broker = \"n\"\ndiscovery = [\"mdns\", \"dns\", \"last-known\"]").is_empty());
+        assert!(t("broker = \"n\"\ndiscovery = [\"address\", \"public\"]\naddress = \"10.42.0.1:8883\"\npublic = \"main\"").is_empty());
+        assert!(t("broker = \"n\"\ndiscovery = [\"address\"]")[0].contains("needs `address`"));
+        assert!(
+            t("broker = \"n\"\ndiscovery = [\"mdns\"]\naddress = \"10.0.0.1:8883\"")[0]
+                .contains("does not list it")
+        );
+        assert!(
+            t("broker = \"n\"\ndiscovery = [\"address\"]\naddress = \"10.0.0.1\"")[0]
+                .contains("host:port")
+        );
+        assert!(
+            t("broker = \"n\"\ndiscovery = [\"address\"]\naddress = \"10.0.0.1:0\"")[0]
+                .contains("host:port")
+        );
         assert!(t("broker = \"n\"\ndiscovery = [\"carrier-pigeon\"]")[0].contains("not a way"));
         assert!(t("broker = \"n\"\ndiscovery = [\"mdns\", \"mdns\"]")[0].contains("twice"));
         assert!(t("discovery = [\"mdns\"]")[0].contains("no `broker`"));

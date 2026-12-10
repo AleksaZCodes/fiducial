@@ -159,15 +159,26 @@ deployment = "school-a"   # default: the product name; one value per installatio
   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ZONE_ID` go in `deploy/.env`. Output:
   `deploy/dns/update.sh`. `dns` with `[adapters] dns` unset, or with no LAN host
   that has a domain, fails derive by name.
+- **`address`** derives nothing: it is a declared `host:port` on the bus
+  (`address = "10.42.0.1:8883"`), for a Pi that is its own Wi-Fi network or a
+  routed LAN with no DNS. Validated as `host:port`, and only with the way listed.
+- **`public`** names a `[hosts]` entry with `reach = "public"` on the bus
+  (`public = "main"`); the node connects to `wss://<that host>/mqtt`, MQTT over
+  WebSocket through the tunnel, validated against the public roots and the host
+  name. A host that is missing, not public or a wildcard fails derive by name.
+  *The WebSocket listener and the `/mqtt` route are not derived yet (node-network
+  spec, part F4): until then this way only provisions the URL.*
 - **`last-known`** derives nothing: the node remembers the address that worked.
 
 List the outputs a bus owes in the pipeline, as for the broker; derive names any
 that are missing. `fid provision` writes the way list and the names into a node's
-config (`mqtt.<bus>.discovery`, `.mdns`, `.dns`), never an address, and no longer
+config (`mqtt.<bus>.discovery`, `.mdns`, `.dns`, `.address`, `.public`; an address
+only where the declaration states one), and no longer
 asks for the broker's name when the bus declares `discovery`. A node accepts an
 endpoint only if its TXT product and deployment match what it was provisioned
-with and its certificate chains to the provisioned CA. The node-side resolver
-belongs to the firmware runtime and is not part of this capability.
+with and its certificate chains to the provisioned CA. The node-side order, accept
+rule and backoff are `fiducial_board::net`; the transport belongs to the firmware
+runtime and is not part of this capability.
 
 ## Serving the web app as a static export
 

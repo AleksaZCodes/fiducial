@@ -227,6 +227,7 @@ impl Board for EspBoard {
     type I2c = Unbuilt;
     type Delay = embassy_time::Delay;
     type Storage = EspStorage;
+    type Network = fiducial_board::net::NoNetwork;
 
     fn input(&mut self, name: &str) -> Result<Self::Input, NotDeclared> {
         let pin = net(name, &[Usage::Contact]).ok_or(NotDeclared(Kind::Input))?;
@@ -269,6 +270,10 @@ impl Board for EspBoard {
                 )
             });
         EspStorage(kv)
+    }
+
+    fn network(&mut self) -> Self::Network {
+        fiducial_board::net::NoNetwork
     }
     fn now_ms(&self) -> u64 {
         embassy_time::Instant::now().as_millis()

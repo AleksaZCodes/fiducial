@@ -14,11 +14,13 @@
 //! those is an `embedded-hal`, `embedded-hal-async` or `embedded-io-async`
 //! trait, so a driver written against those traits works unchanged.
 //!
-//! # Not here yet
+//! # The network
 //!
-//! The network stack for a node with an IP interface arrives with the runtimes
-//! (`embassy-net` for `embassy`, std sockets for `esp-idf`); until then a
-//! program that needs one is written against the runtime's own types.
+//! [`Board::network`] is how a program reaches its broker: it asks for an MQTT
+//! [`net::Mqtt`] session and never names a radio, a socket or an address. The
+//! order the broker is looked for in, the rule for accepting it and the
+//! reconnect delays are in [`net`], once, for every runtime; a runtime supplies
+//! only the transport. A board with no radio has [`net::NoNetwork`].
 //!
 //! # A program
 //!
@@ -40,6 +42,7 @@
 pub mod config;
 #[cfg(feature = "flash-storage")]
 pub mod flash;
+pub mod net;
 
 pub use embedded_hal;
 pub use embedded_hal_async;
@@ -171,6 +174,8 @@ pub trait Board {
     type Delay: DelayNs;
     /// Persistent storage.
     type Storage: Storage;
+    /// The link to the broker; [`net::NoNetwork`] on a board with none.
+    type Network: net::Network;
 
     /// The digital input net `net`.
     fn input(&mut self, net: &str) -> Result<Self::Input, NotDeclared>;
@@ -186,6 +191,8 @@ pub trait Board {
     fn delay(&mut self) -> Self::Delay;
     /// The node's storage.
     fn storage(&mut self) -> Self::Storage;
+    /// The node's link to its broker.
+    fn network(&mut self) -> Self::Network;
     /// Milliseconds since power-up.
     fn now_ms(&self) -> u64;
     /// Tell the watchdog the program is alive.
