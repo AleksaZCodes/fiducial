@@ -37,7 +37,24 @@ pub struct Discovery {
     pub address: Option<String>,
     /// The `public` way's `wss://` URL, from the public host it names.
     pub public: Option<String>,
+    /// The host name inside `public`, which Caddy answers `/mqtt` on.
+    pub public_host: Option<String>,
 }
+
+impl Discovery {
+    /// Whether a node on the local network can reach the broker's own port: any
+    /// way but `public` and `last-known` points at it. Without one, the port is
+    /// not published on the host at all.
+    pub fn direct(&self) -> bool {
+        self.order
+            .iter()
+            .any(|w| matches!(w.as_str(), "address" | "mdns" | "dns"))
+    }
+}
+
+/// The port of Mosquitto's WebSocket listener. It is never published on the host:
+/// only Caddy, on the Compose network, reaches it.
+pub const WS_PORT: u16 = 9001;
 
 /// The path the broker's WebSocket listener is served on, behind the public host.
 pub const WS_PATH: &str = "/mqtt";
@@ -148,10 +165,12 @@ pub fn plan(
                     h.name()
                 );
             }
-            Some(format!("wss://{}{WS_PATH}", h.name()))
+            Some(h.name().to_string())
         }
         _ => None,
     };
+    let public_host = public.clone();
+    let public = public.map(|h| format!("wss://{h}{WS_PATH}"));
     Ok(Some(Discovery {
         bus: b.id.clone(),
         order: b.discovery.clone(),
@@ -162,6 +181,7 @@ pub fn plan(
         dns,
         address: b.address.clone(),
         public,
+        public_host,
     }))
 }
 
@@ -320,4 +340,123 @@ mod tests {
         assert!(is_label("noark-1"));
         assert!(!is_label("-a") && !is_label("A") && !is_label("a.b") && !is_label(""));
     }
+}
+
+/// The machine's own Wi-Fi network: a NetworkManager hotspot, derived.
+#[derive(Debug, Clone)]
+pub struct AccessPoint {
+    pub ssid: String,
+    /// `10.42.0.1/24`: the machine's address on its own network.
+    pub address: String,
+    pub interface: String,
+}
+
+pub const ACCESS_POINT_SCRIPT: &str = "deploy/access-point/install.sh";
+/// The secret the install script reads; named by `fid doctor`, never written.
+pub const ACCESS_POINT_SECRET: &str = "ACCESS_POINT_PASSPHRASE";
+
+fn ap_address_ok(a: &str) -> bool {
+    let Some((ip, len)) = a.split_once('/') else {
+        return false;
+    };
+    ip.parse::<std::net::Ipv4Addr>().is_ok()
+        && len.parse::<u8>().is_ok_and(|n| (8..=30).contains(&n))
+}
+
+/// The access point `[deploy] access_point` declares, checked.
+pub fn access_point(config: &Config) -> Result<Option<AccessPoint>> {
+    let d = &config.deploy;
+    if d.access_point.is_empty() {
+        for (set, name) in [
+            (!d.access_point_address.is_empty(), "access_point_address"),
+            (
+                !d.access_point_interface.is_empty(),
+                "access_point_interface",
+            ),
+        ] {
+            if set {
+                bail!("fid-compose: [deploy] {name} is set without [deploy] access_point.");
+            }
+        }
+        return Ok(None);
+    }
+    // An SSID is 1 to 32 bytes; spaces are legal, control characters and quotes
+    // would break the script that carries it.
+    if d.access_point.len() > 32
+        || d.access_point
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '"' | '\'' | '\\' | '`' | '$'))
+    {
+        bail!(
+            "fid-compose: [deploy] access_point = \"{}\" must be 1 to 32 bytes with no quotes, \
+             backslash, backtick, dollar sign or control characters.",
+            d.access_point
+        );
+    }
+    let address = if d.access_point_address.is_empty() {
+        "10.42.0.1/24".to_string()
+    } else {
+        d.access_point_address.clone()
+    };
+    if !ap_address_ok(&address) {
+        bail!(
+            "fid-compose: [deploy] access_point_address = \"{address}\" must be an IPv4 \
+             address and prefix length, such as `10.42.0.1/24`."
+        );
+    }
+    let interface = if d.access_point_interface.is_empty() {
+        "wlan0".to_string()
+    } else {
+        d.access_point_interface.clone()
+    };
+    if !is_ifname(&interface) {
+        bail!(
+            "fid-compose: [deploy] access_point_interface = \"{interface}\" is not an interface \
+             name (letters, digits, `-`, `_`, `.`; at most 15)."
+        );
+    }
+    Ok(Some(AccessPoint {
+        ssid: d.access_point.clone(),
+        address,
+        interface,
+    }))
+}
+
+fn is_ifname(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 15
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// The script that makes the machine a Wi-Fi network. NetworkManager's `shared`
+/// mode runs the access point, a DHCP server and NAT out of the machine's other
+/// connection, so nodes get an address and, if the machine has a route out, one
+/// too. Run it once, as root, on the machine; it is idempotent.
+pub fn render_access_point(a: &AccessPoint) -> String {
+    format!(
+        r#"#!/bin/sh
+# {header}
+# Makes this machine a Wi-Fi network named "{ssid}" at {address}, so nodes join it
+# and find the broker at that address. Run as root, once; it can be run again.
+#   ACCESS_POINT_PASSPHRASE='<8 to 63 characters>' sh deploy/access-point/install.sh
+set -eu
+: "${{{secret}:?set {secret}: the network's passphrase, 8 to 63 characters}}"
+case ${{#{secret}}} in
+  [89]|[1-5][0-9]|6[0-3]) ;;
+  *) echo "{secret} must be 8 to 63 characters" >&2; exit 1 ;;
+esac
+command -v nmcli >/dev/null || {{ echo "NetworkManager (nmcli) is required" >&2; exit 1; }}
+name="fiducial-ap"
+nmcli -t -f NAME connection show | grep -qx "$name" && nmcli connection delete "$name" >/dev/null
+nmcli connection add type wifi ifname "{interface}" con-name "$name" autoconnect yes ssid "{ssid}"   802-11-wireless.mode ap 802-11-wireless.band bg   ipv4.method shared ipv4.addresses "{address}"   wifi-sec.key-mgmt wpa-psk wifi-sec.psk "${secret}" >/dev/null
+nmcli connection up "$name"
+echo "access point "{ssid}" is up at {address}"
+"#,
+        header = super::HEADER,
+        ssid = a.ssid,
+        address = a.address,
+        interface = a.interface,
+        secret = ACCESS_POINT_SECRET,
+    )
 }

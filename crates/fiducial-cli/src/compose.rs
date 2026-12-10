@@ -101,6 +101,8 @@ pub struct Plan {
     pub broker: Option<Broker>,
     /// How nodes find the broker, when a bus declares it.
     pub discovery: Option<discovery::Discovery>,
+    /// The machine's own Wi-Fi network, when `[deploy] access_point` names one.
+    pub access_point: Option<discovery::AccessPoint>,
     pub devices: Vec<String>,
     pub topics: Vec<(String, Direction)>,
 }
@@ -410,8 +412,26 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
     )?;
     if let Some(dv) = &discovery {
         services.extend(discovery::services(dv));
+        // A broker only the tunnel reaches keeps its own port inside the network.
+        if !dv.direct() {
+            for sv in services.iter_mut().filter(|s| s.name == "mosquitto") {
+                sv.ports.clear();
+            }
+        }
+    }
+    if let (Some(dv), None) = (&discovery, &space) {
+        if let Some(h) = &dv.public_host {
+            if *h != host {
+                bail!(
+                    "fid-compose: the `public` way names `{h}`, and the product is served on \
+                     `{host}`. With one site, the broker's WebSocket route lives on that site: \
+                     name it, or declare [hosts] so each host is its own site."
+                );
+            }
+        }
     }
 
+    let access_point = discovery::access_point(config)?;
     let devices = t
         .map(|t| {
             t.node
@@ -468,6 +488,7 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
         space,
         broker,
         discovery,
+        access_point,
         devices,
         topics,
     })
@@ -601,6 +622,13 @@ pub fn render_compose(p: &Plan) -> String {
     s
 }
 
+/// Where the broker's WebSocket listener is, when `host` is the public host that
+/// serves `/mqtt` for the `public` way.
+pub(crate) fn ws_route(p: &Plan, host: &str) -> Option<String> {
+    let d = p.discovery.as_ref()?;
+    (d.public_host.as_deref() == Some(host)).then(|| format!("mosquitto:{}", discovery::WS_PORT))
+}
+
 pub fn render_caddyfile(p: &Plan) -> String {
     if let Some(sp) = &p.space {
         return space::render_caddyfile(p, sp);
@@ -622,7 +650,14 @@ pub fn render_caddyfile(p: &Plan) -> String {
         ));
     }
     s.push_str(&format!("{} {{\n{tls}    encode zstd gzip\n", p.host));
+    let ws = ws_route(p, &p.host);
     if p.static_dir.is_none() {
+        if let Some(w) = &ws {
+            s.push_str(&format!(
+                "    handle {} {{\n        reverse_proxy {w}\n    }}\n",
+                discovery::WS_PATH
+            ));
+        }
         s.push_str(&format!(
             "    reverse_proxy {}:{}\n}}\n",
             p.proxy, p.proxy_port
@@ -640,6 +675,12 @@ pub fn render_caddyfile(p: &Plan) -> String {
         s.push_str(&format!("        {k} \"{v}\"\n"));
     }
     s.push_str("    }\n\n");
+    if let Some(w) = &ws {
+        s.push_str(&format!(
+            "    handle {} {{\n        reverse_proxy {w}\n    }}\n\n",
+            discovery::WS_PATH
+        ));
+    }
     s.push_str(&format!(
         "    handle {}/* {{\n        reverse_proxy {}:{}\n    }}\n\n",
         p.api_prefix, p.proxy, p.proxy_port
@@ -657,6 +698,14 @@ pub fn render_mosquitto_conf(p: &Plan) -> String {
     s.push_str("listener 8883\n");
     if tls {
         s.push_str("cafile /mosquitto/certs/ca.crt\ncertfile /mosquitto/certs/server.crt\nkeyfile /mosquitto/certs/server.key\ntls_version tlsv1.2\n");
+    }
+    // The `public` way: MQTT over WebSocket, in plain text, because Caddy ends the
+    // TLS and proxies `/mqtt` here. Not published on the host.
+    if p.discovery.as_ref().is_some_and(|d| d.public.is_some()) {
+        s.push_str(&format!(
+            "\n# For the `public` way: only Caddy reaches this, on the Compose network.\nlistener {}\nprotocol websockets\n",
+            discovery::WS_PORT
+        ));
     }
     // Health check only, loopback only.
     s.push_str("\nlistener 1883 127.0.0.1\n");
@@ -705,6 +754,9 @@ pub fn deployment_of(config: &Config) -> String {
 /// What discovery owes, by output name.
 pub fn discovery_outputs(p: &Plan) -> Vec<&'static str> {
     let mut v = Vec::new();
+    if p.access_point.is_some() {
+        v.push(discovery::ACCESS_POINT_SCRIPT);
+    }
     if let Some(d) = &p.discovery {
         if d.mdns.is_some() {
             v.extend([discovery::AVAHI_CONF, discovery::AVAHI_SERVICE]);
@@ -743,6 +795,13 @@ pub fn render(p: &Plan, out: &str) -> Result<String> {
         discovery::AVAHI_CONF => render_discovery(p, out, discovery::render_avahi_conf)?,
         discovery::AVAHI_SERVICE => render_discovery(p, out, discovery::render_avahi_service)?,
         discovery::DNS_SCRIPT => render_discovery(p, out, discovery::render_dns_script)?,
+        discovery::ACCESS_POINT_SCRIPT => match &p.access_point {
+            Some(a) => discovery::render_access_point(a),
+            None => bail!(
+                "fid-compose: output `{out}` is for a product that declares [deploy] access_point; \
+                 this one does not"
+            ),
+        },
         other => bail!(
             "fid-compose: unknown output `{other}` (supported: {})",
             OUTPUTS.join(", ")
@@ -1144,6 +1203,109 @@ depends_on = ["db"]
             &format!("broker = \"server\"\ndiscovery = {list}\n"),
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn the_public_way_adds_a_websocket_listener_and_a_route_on_that_host() {
+        let t = with_discovery("[\"mdns\", \"public\"]\npublic = \"public\"");
+        let p = plan(&space_config(PUBLIC, "cloudflare"), Some(&t)).unwrap();
+        let conf = render(&p, "deploy/mosquitto/mosquitto.conf").unwrap();
+        assert!(
+            conf.contains("listener 9001\nprotocol websockets"),
+            "{conf}"
+        );
+        let caddy = render_caddyfile(&p);
+        let public = caddy.split("# host `public`").nth(1).unwrap();
+        assert!(
+            public.contains("@ws path /mqtt\n        reverse_proxy @ws mosquitto:9001"),
+            "{caddy}"
+        );
+        // The LAN site has no such route, and the WebSocket port is never published.
+        assert_eq!(caddy.matches("mosquitto:9001").count(), 1, "{caddy}");
+        let c = render_compose(&p);
+        assert!(!c.contains("9001:"), "{c}");
+        assert!(
+            c.contains("\"8883:8883\""),
+            "a direct way keeps the port: {c}"
+        );
+        // Without the way there is no listener.
+        let t = with_discovery("[\"mdns\"]");
+        let p = plan(&config(""), Some(&t)).unwrap();
+        let conf = render(&p, "deploy/mosquitto/mosquitto.conf").unwrap();
+        assert!(!conf.contains("websockets"), "{conf}");
+    }
+
+    #[test]
+    fn an_access_point_derives_a_hotspot_script_without_its_passphrase() {
+        let c = config("\n[deploy]\naccess_point = \"Noark Skola\"\n");
+        let p = plan(&c, Some(&site())).unwrap();
+        assert!(discovery_outputs(&p).contains(&"deploy/access-point/install.sh"));
+        let sh = render(&p, "deploy/access-point/install.sh").unwrap();
+        assert!(
+            sh.contains("ssid \"Noark Skola\"")
+                && sh.contains("ipv4.method shared ipv4.addresses \"10.42.0.1/24\"")
+                && sh.contains("ifname \"wlan0\"")
+                && sh.contains("wifi-sec.psk \"$ACCESS_POINT_PASSPHRASE\""),
+            "{sh}"
+        );
+        // The script is valid shell, and the secret is read, not written.
+        let dir = std::env::temp_dir().join(format!("fid-ap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("install.sh");
+        std::fs::write(&f, &sh).unwrap();
+        let ok = std::process::Command::new("sh")
+            .arg("-n")
+            .arg(&f)
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(ok.success(), "{sh}");
+        // No access point, no script.
+        let none = plan(&config(""), Some(&site())).unwrap();
+        assert!(!discovery_outputs(&none).contains(&"deploy/access-point/install.sh"));
+        assert!(render(&none, "deploy/access-point/install.sh").is_err());
+    }
+
+    #[test]
+    fn an_access_point_declaration_is_checked() {
+        for (extra, want) in [
+            ("access_point = \"a\\\"b\"", "no quotes"),
+            (
+                "access_point = \"x\"\naccess_point_address = \"10.42.0.1\"",
+                "prefix length",
+            ),
+            (
+                "access_point = \"x\"\naccess_point_interface = \"wl an0\"",
+                "interface name",
+            ),
+            (
+                "access_point_address = \"10.42.0.1/24\"",
+                "without [deploy] access_point",
+            ),
+        ] {
+            let e = plan(&config(&format!("\n[deploy]\n{extra}\n")), Some(&site()))
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(e.contains(want), "{extra}: {e}");
+        }
+    }
+
+    #[test]
+    fn a_broker_only_the_tunnel_reaches_publishes_no_port() {
+        let t = with_discovery("[\"public\"]\npublic = \"public\"");
+        let p = plan(&space_config(PUBLIC, "cloudflare"), Some(&t)).unwrap();
+        let c = render_compose(&p);
+        assert!(!c.contains("8883:8883"), "{c}");
+        assert!(c.contains("mosquitto:"), "{c}");
+    }
+
+    #[test]
+    fn a_single_site_must_be_the_public_host_to_carry_the_route() {
+        let c = config("\n[hosts.public]\nname = \"elsewhere.example.com\"\nreach = \"public\"\n");
+        let t = with_discovery("[\"public\"]\npublic = \"public\"");
+        let e = plan(&c, Some(&t)).err().unwrap().to_string();
+        assert!(e.contains("elsewhere.example.com"), "{e}");
     }
 
     #[test]

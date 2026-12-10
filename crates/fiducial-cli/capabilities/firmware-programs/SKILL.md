@@ -77,6 +77,11 @@ fid provision node_a --deployment d1 \
     --set wifi.ssid=… --set wifi.password=… # the node's identity, into its config region
 ```
 
+A node knows up to four Wi-Fi networks, tried in order: `wifi.ssid` and
+`wifi.password`, then `--set wifi.2.ssid=… --set wifi.2.password=…` (and `3`, `4`),
+each given as a pair, for example the field network first and the machine's own
+access point second.
+
 The board's `connection` (`native-usb`, `uart-bridge`, `swd`) and its target's
 `[flasher.<connection>]` row pick the tool and its arguments; nothing in the
 command names a board. `--dry-run` prints the command. `fid provision` derives

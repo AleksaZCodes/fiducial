@@ -209,6 +209,14 @@ pub fn region_bytes(entries: &[(String, Vec<u8>)], size: u32) -> Result<Vec<u8>>
     Ok(buf)
 }
 
+/// `wifi.<n>.ssid` or `wifi.<n>.password` for n 2 to 4: a further network.
+fn extra_wifi(k: &str) -> Option<u8> {
+    let rest = k.strip_prefix("wifi.")?;
+    let (n, field) = rest.split_once('.')?;
+    let n: u8 = n.parse().ok()?;
+    ((2..=4).contains(&n) && matches!(field, "ssid" | "password")).then_some(n)
+}
+
 /// Every supplied value, by key: `--set`, then `--file`, then the environment.
 pub fn gather(
     needs: &[Need],
@@ -238,9 +246,23 @@ pub fn gather(
             }
         }
     }
+    // A node with Wi-Fi may know up to four networks: `wifi.ssid` and
+    // `wifi.password` are the first, `wifi.<n>.ssid` and `.password` (n 2 to 4)
+    // the next, tried in that order. Each is given as a pair.
+    let wifi = needs.iter().any(|n| n.key == "wifi.ssid");
+    let extra = |k: &str| wifi && extra_wifi(k).is_some();
+    for n in 2..=4 {
+        let (s, p) = (
+            given.contains_key(&format!("wifi.{n}.ssid")),
+            given.contains_key(&format!("wifi.{n}.password")),
+        );
+        if s != p {
+            bail!("wifi.{n}.ssid and wifi.{n}.password go together: give both or neither");
+        }
+    }
     let unknown: Vec<&String> = given
         .keys()
-        .filter(|k| !needs.iter().any(|n| &n.key == *k))
+        .filter(|k| !needs.iter().any(|n| &n.key == *k) && !extra(k))
         .collect();
     if !unknown.is_empty() {
         bail!(
@@ -391,5 +413,65 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("`wifi.ssd`"), "{e}");
+    }
+
+    #[test]
+    fn a_node_takes_up_to_four_wi_fi_networks_in_pairs() {
+        let needs = vec![
+            Need {
+                key: "wifi.ssid".into(),
+                what: "x",
+                file: false,
+            },
+            Need {
+                key: "wifi.password".into(),
+                what: "x",
+                file: false,
+            },
+        ];
+        let set = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let g = gather(
+            &needs,
+            &set(&[
+                "wifi.ssid=a",
+                "wifi.password=p",
+                "wifi.2.ssid=b",
+                "wifi.2.password=q",
+            ]),
+            &[],
+            &|_| None,
+        )
+        .unwrap();
+        assert_eq!(g["wifi.2.ssid"], b"b");
+        let e = gather(
+            &needs,
+            &set(&["wifi.ssid=a", "wifi.password=p", "wifi.2.ssid=b"]),
+            &[],
+            &|_| None,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(e.contains("go together"), "{e}");
+        for k in ["wifi.5.ssid=b", "wifi.1.ssid=b", "wifi.2.name=b"] {
+            let e = gather(
+                &needs,
+                &set(&["wifi.ssid=a", "wifi.password=p", k]),
+                &[],
+                &|_| None,
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(e.contains("takes no value"), "{k}: {e}");
+        }
+        // A node with no Wi-Fi takes none of them.
+        let e = gather(
+            &[],
+            &set(&["wifi.2.ssid=b", "wifi.2.password=q"]),
+            &[],
+            &|_| None,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(e.contains("takes no value"), "{e}");
     }
 }

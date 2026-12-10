@@ -87,7 +87,7 @@ Nothing was run on a board.
 | F1 ✓ 0.67.0 | `fiducial-board::net`: the `Network` part of `Board`, the way list, the resolver and the accept rules; `address` and `public` ways in the bus declaration, `fid provision` writes the Wi-Fi list | host tests |
 | F2 ✓ 0.68.0 | The `esp-idf` bring-up for the ESP32 family: GPIO, ADC, storage, identity, reset reason; the derived std runner; C6 linked, S3 in CI | C6 links |
 | F3 ✓ 0.69.0 | The node's network on `esp-idf-svc`: Wi-Fi with several networks, the resolver, MQTT over TLS and over WebSocket, SNTP | C6 links |
-| F4 | The server's half: the WebSocket listener and `/mqtt` route, the access point, the unpublished 8883 | derived text; Caddy, Mosquitto and NetworkManager not run |
+| F4 ✓ 0.70.0 | The server's half: the WebSocket listener and `/mqtt` route, the access point, the unpublished 8883 | derived text; Caddy, Mosquitto and NetworkManager not run |
 | F5 | The same `Network` on `embassy`: `esp-radio`, `embassy-net`, `rust-mqtt`, `embedded-tls` | links |
 | F6 | The derived CI workflow from `fid build --matrix` | `fid derive --check` |
 | F7 | A bus declaration for serial and I²C | host tests |
@@ -154,3 +154,28 @@ over `esp-idf-svc`'s async Wi-Fi, SNTP and MQTT client, behind the same
   **Not verified:** a connection to any broker; the mDNS build; S3.
 - **Known limit:** the node checks only the A record of an mDNS answer, not the
   TXT `product`/`deployment` of `accepts`.
+
+## Shipped in part F4
+
+The server's half, derived by `fid derive` for `deploy = "compose"`:
+
+- **The `public` way's server side.** When a bus lists `public`, Mosquitto gets a
+  `protocol websockets` listener on 9001 and Caddy answers `/mqtt` on the public
+  host with `reverse_proxy mosquitto:9001`. The listener is plain text and is not
+  published on the host: only Caddy, on the Compose network, reaches it, so
+  loopback-only (decision 4) became network-internal, which is what lets a
+  second container reach it. TLS ends at the tunnel's edge, as for every public
+  site. Per-device credentials and the ACL apply on this listener as on 8883.
+- **The unpublished 8883.** A bus whose ways are only `public` and `last-known`
+  has no direct way, so the broker publishes no port.
+- **The access point.** `[deploy] access_point` (and `access_point_address`,
+  `access_point_interface`) derives `deploy/access-point/install.sh`, a
+  NetworkManager `shared`-mode hotspot; the passphrase is read from
+  `ACCESS_POINT_PASSPHRASE`, never written. Changed from the spec: it is not
+  named in `fid doctor`, because the compose secrets (`TUNNEL_TOKEN`, the DNS
+  token) are not either; the script's header and the capability name it.
+- **Several Wi-Fi networks.** `fid provision` accepts `wifi.<n>.ssid` and
+  `.password` for n 2 to 4, as pairs, for a node that has Wi-Fi.
+- **Verified here:** the derived text (tests), the generated script passes
+  `sh -n`. **Not verified:** Caddy, Mosquitto, Cloudflare's tunnel and
+  NetworkManager were not run, and neither was a node connecting to either.
