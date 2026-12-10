@@ -1,0 +1,100 @@
+# The node network: how a node reaches the broker, and the `esp-idf` runtime
+
+**Date:** 2026-12-10
+**Status:** accepted; building (part F of `2026-12-07-one-program-many-targets.md`)
+**Builds on:** `2026-12-07-one-program-many-targets.md` (runtimes, `Board`),
+`2026-12-07-address-space.md` (`reach`, `tunnel`, `[[bus]] discovery`)
+
+---
+
+## Context
+
+A node publishes state and takes commands over MQTT. The platform already derives
+the broker (Mosquitto, TLS on 8883, per-device topic ACL), the Cloudflare tunnel
+for web hosts, and the server half of discovery (`mdns`, `dns`, `last-known`).
+Nothing derives the node half: the `Board` has no network, the `esp-idf` runtime
+is a row with no bring-up, and a broker is only reachable from the same LAN.
+
+The deployments to support are four, and one firmware image must work in all of
+them, chosen by the declaration, never by a cargo feature:
+
+| # | Shape | What the node has to do |
+|---|---|---|
+| A | **The Pi is the network.** The Pi runs its own Wi-Fi access point; nodes join it. | Join the declared SSID; the broker is at the access point's fixed address. |
+| B | **One LAN.** Pi and nodes share a router. | Join the Wi-Fi; find the broker by mDNS. |
+| C | **Several LANs behind routers.** Different subnets, so no multicast between them. | Join the Wi-Fi; find the broker by a DNS name or a declared address. |
+| D | **The internet.** The broker is reached through a Cloudflare tunnel. | Join any Wi-Fi with a route out; connect to `wss://<public host>/mqtt` on 443. |
+
+## Decisions
+
+1. **The ways are a list; the list is the topology.** `[[bus]] discovery` gains
+   two ways beside `mdns`, `dns` and `last-known`: `address` (a declared
+   `host:port`, for A and for a routed LAN with no DNS) and `public` (the `wss`
+   URL of a public host, for D). A node resolves them in order and takes the
+   first endpoint that answers *and* proves itself. Shape A is `["address",
+   "mdns"]`, B is `["mdns", "last-known"]`, C is `["dns", "address"]`, D is
+   `["public"]`, and a product that must work in two of them lists both, with the
+   local ways first so the internet is the fallback and never the default.
+2. **Identity decides, names only find.** Unchanged from 0.59.0: an endpoint is
+   accepted only if its product and deployment match and it authenticates. On the
+   direct ways the certificate must chain to the CA provisioned into the node; on
+   `public` the certificate is Cloudflare's, so the node validates it against the
+   ESP-IDF certificate bundle and the host name, and what proves *which broker*
+   is the per-device credential the broker accepts.
+3. **Every device has its own credential and its own ACL.** The device id is the
+   MQTT user; its password is written by `fid provision` and never committed. The
+   ACL the platform already derives is the only thing that decides what a device
+   may publish or read, on every way. No way is anonymous.
+4. **The tunnel carries MQTT as WebSocket.** A Cloudflare tunnel proxies HTTP, so
+   `public` is MQTT over WebSocket: Mosquitto gets a loopback-only `websockets`
+   listener, Caddy proxies `/mqtt` on the public host to it, and the raw 8883
+   port stays unpublished on a host with `reach = "public"` and no direct way.
+5. **The Pi as access point is derived, not documented.** `[deploy]
+   access_point = "<ssid>"` derives a NetworkManager hotspot profile (and the
+   script that installs it) at a fixed address; the passphrase is a secret named
+   in `fid doctor`, never a value in the file.
+6. **A node may know several Wi-Fi networks.** `fid provision` writes a list
+   (field network, then the Pi's own), tried in order. A node with no route to a
+   broker still runs its local rules: the pump logic never depends on the link.
+7. **One network trait, two runtimes.** `fiducial-board` gets a `Network` part of
+   the `Board`: join, resolve the way list into an endpoint, and an MQTT session
+   (publish, subscribe, last will, next event). Programs see only that. The
+   resolver, the way order and the accept rules are plain code in
+   `fiducial-board`, host-tested once, and each runtime supplies only the
+   transport: `esp-idf-svc` (std) first, then `embassy-net` with `esp-radio`,
+   `rust-mqtt` and `embedded-tls`.
+8. **`esp-idf` is a real runtime, not a placeholder.** The runner it derives is a
+   std crate: the target triple per chip (`riscv32imac-esp-espidf` for the C6,
+   `xtensa-esp32s3-espidf` for the S3), `build-std`, `ldproxy`, an `sdkconfig`
+   derived from the unit, and the ESP-IDF location from the environment.
+
+## What was checked, and where
+
+A probe in this container built an ESP32-C6 binary for `riscv32imac-esp-espidf`
+with `esp-idf-svc` 0.54 and an `EspMqttClient` opened on a `wss://` URL
+(ESP-IDF v5.4.1, `esp-idf-sys` 0.39), so the std runtime can be built and linked
+here for the RISC-V chips. Two facts about reaching the toolchain through this
+container's proxy: `github.com` clones are refused, so ESP-IDF is used from the
+release archive on Espressif's mirror (`dl.espressif.com/github_assets/...`), and
+the Rust fork for Xtensa is installed from GitHub, which is also refused. So the
+ESP32-S3 `esp-idf` build runs only in CI, as the S3 `embassy` build already does.
+Nothing was run on a board.
+
+## Build plan
+
+| Part | Contents | Verified here |
+|---|---|---|
+| F1 | `fiducial-board::net`: the `Network` part of `Board`, the way list, the resolver and the accept rules; `address` and `public` ways in the bus declaration, `fid provision` writes the Wi-Fi list | host tests |
+| F2 | The `esp-idf` bring-up for the ESP32 family: GPIO, ADC, storage, identity, reset reason; the derived std runner; C6 linked, S3 in CI | C6 links |
+| F3 | The node's network on `esp-idf-svc`: Wi-Fi with several networks, the resolver, MQTT over TLS and over WebSocket, SNTP | C6 links |
+| F4 | The server's half: the WebSocket listener and `/mqtt` route, the access point, the unpublished 8883 | derived text; Caddy, Mosquitto and NetworkManager not run |
+| F5 | The same `Network` on `embassy`: `esp-radio`, `embassy-net`, `rust-mqtt`, `embedded-tls` | links |
+| F6 | The derived CI workflow from `fid build --matrix` | `fid derive --check` |
+| F7 | A bus declaration for serial and I²C | host tests |
+
+## Not built
+
+A node-to-node path (nodes talk through the broker), a second broker, OTA over
+the public way (`fiducial-ota` covers the signing; the transport is its own
+decision), and any change to the pump rules: they stay local and never wait for
+the link.

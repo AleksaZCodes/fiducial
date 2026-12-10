@@ -201,7 +201,7 @@ Read before building, as the step required.
 | E4 | The `embassy` bring-up for the RP2 family: GPIO, ADC, storage, identity, reset reason; the runner writes its linker script and build script | 0.64.0 |
 | E5 | The `embassy` bring-up for the STM32 family, and the `nucleo-f401re` module | 0.65.0 |
 | E6 | `fid add firmware <runtime or target>` | 0.66.0 |
-| E | A bus declaration for serial and I²C; the `esp-idf` runtime; the network stack; the derived CI workflow | |
+| F | The `esp-idf` runtime, the node's network on both runtimes, the derived CI workflow, a bus declaration | see `2026-12-10-the-node-network.md` |
 
 ## Shipped in part A
 
