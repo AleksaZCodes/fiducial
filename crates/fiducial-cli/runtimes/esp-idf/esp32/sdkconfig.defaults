@@ -4,3 +4,10 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 # A task that does not feed the watchdog for five seconds resets the chip.
 CONFIG_ESP_TASK_WDT_EN=y
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=5
+# The `public` way is MQTT over WebSocket over TLS, checked against the public
+# root bundle; the direct ways are TLS against the provisioned CA.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MQTT_TRANSPORT_WEBSOCKET=y
+CONFIG_MQTT_TRANSPORT_WEBSOCKET_SECURE=y
+# The image must fit the 1 MiB application partition: build the C side for size.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y

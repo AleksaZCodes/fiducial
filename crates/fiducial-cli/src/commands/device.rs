@@ -263,6 +263,10 @@ fn discovery_entries(
         if !d.dns.is_empty() {
             v.push((format!("mqtt.{}.dns", d.bus), d.dns.join(",").into_bytes()));
         }
+        v.push((
+            format!("mqtt.{}.port", d.bus),
+            d.broker_port.to_string().into_bytes(),
+        ));
         if let Some(a) = &d.address {
             v.push((format!("mqtt.{}.address", d.bus), a.clone().into_bytes()));
         }

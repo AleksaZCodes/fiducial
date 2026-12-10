@@ -96,7 +96,7 @@ impl Candidate<'_> {
 }
 
 /// What `fid provision` wrote about reaching one bus's broker.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Provisioned<'a> {
     /// The ways, comma separated, in order.
     pub ways: &'a str,
@@ -108,7 +108,12 @@ pub struct Provisioned<'a> {
     pub dns: Option<&'a str>,
     /// The `public` way's URL.
     pub public: Option<&'a str>,
+    /// The broker's TLS port on the direct ways; 8883 where none was written.
+    pub port: u16,
 }
+
+/// The port a broker listens on when nothing says otherwise.
+pub const DEFAULT_PORT: u16 = 8883;
 
 /// A small fixed-size text buffer for building a key without an allocator.
 struct Key {
@@ -158,6 +163,9 @@ impl<'a> Provisioned<'a> {
             mdns: get("mdns"),
             dns: get("dns"),
             public: get("public"),
+            port: get("port")
+                .and_then(|p| p.parse().ok())
+                .unwrap_or(DEFAULT_PORT),
         })
     }
 
@@ -363,9 +371,11 @@ mod tests {
             ("mqtt.lan.mdns", b"pi.local"),
             ("mqtt.lan.dns", b"a.example.org, b.example.org"),
             ("mqtt.lan.public", b"wss://pi.example.org/mqtt"),
+            ("mqtt.lan.port", b"8884"),
         ]);
         let cfg = Config::parse(&bytes).unwrap();
         let p = Provisioned::read(&cfg, "lan").unwrap();
+        assert_eq!(p.port, 8884);
         let got: Vec<_> = p.candidates().collect();
         assert_eq!(
             got,
@@ -389,6 +399,7 @@ mod tests {
         ]);
         let cfg = Config::parse(&bytes).unwrap();
         let p = Provisioned::read(&cfg, "lan").unwrap();
+        assert_eq!(p.port, DEFAULT_PORT);
         let got: Vec<_> = p.candidates().collect();
         assert_eq!(got, [c(Way::Mdns, Target::Mdns("pi.local"))]);
     }
