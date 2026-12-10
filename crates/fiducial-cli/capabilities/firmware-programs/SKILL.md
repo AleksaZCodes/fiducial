@@ -137,7 +137,15 @@ SNTP, and MQTT over TLS to the broker, found through the bus's `discovery` ways
 (`address`, `mdns`, `dns`, `public`, `last-known`; `public` is MQTT over
 WebSocket). The program never sees it: the platform connects, publishes and
 subscribes. Building a unit that lists `mdns` fetches the `espressif/mdns`
-component from Espressif's registry. The `embassy` runtime has no network yet.
+component from Espressif's registry.
+
+The `embassy` runtime has the same network for the ESP32 family when a unit's
+buses declare `discovery`: Wi-Fi from `esp-radio`, an `embassy-net` stack, TLS 1.3
+checked against the provisioned CA, and MQTT 3.1.1 from `fiducial_board::mqtt`. It
+has no `public` way (a node reached from the internet runs on `esp-idf`), keeps
+`last-known` only until the next reset, and does not check certificate dates (no
+clock). The broker's certificate must be ECDSA P-256 and carry the name the node
+reaches it by (its mDNS name, a DNS name, or the host of `address`).
 
 `--features` names Cargo features of the program, and each program that declares
 one receives it: a test build that swaps a sensor for a simulated one is a

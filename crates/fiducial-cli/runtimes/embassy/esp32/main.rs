@@ -11,14 +11,16 @@ use {esp_backtrace as _, esp_println as _};
 esp_bootloader_esp_idf::esp_app_desc!();
 
 mod board;
+// @@NETMOD@@
 mod unit;
 
 #[esp_rtos::main]
-async fn main(_spawner: Spawner) {
+async fn main(spawner: Spawner) {
     let p = esp_hal::init(esp_hal::Config::default());
+    // @@HEAP@@
     let timg0 = TimerGroup::new(p.TIMG0);
     @@START@@
-    let board = board::EspBoard::new(p.FLASH, p.ADC1);
+    let board = board::EspBoard::new(p.FLASH, p.ADC1, @@NETPARTS@@);
     let _ = @@PACKAGE@@::run(board).await;
     // A program that returns has nothing left to do; do not restart it in a loop.
     loop {

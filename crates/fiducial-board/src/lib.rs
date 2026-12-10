@@ -42,7 +42,9 @@
 pub mod config;
 #[cfg(feature = "flash-storage")]
 pub mod flash;
+pub mod mqtt;
 pub mod net;
+pub mod pem;
 
 pub use embedded_hal;
 pub use embedded_hal_async;

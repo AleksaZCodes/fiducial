@@ -181,6 +181,10 @@ once on the machine as root with `ACCESS_POINT_PASSPHRASE` set; the passphrase i
 never in the file. Give the bus `discovery = ["address", ...]` with the same
 address (`address = "10.42.0.1:8883"`) and provision the nodes with the SSID.
 
+The broker offers TLS 1.2 and 1.3. A node on the `embassy` runtime speaks only
+TLS 1.3 and verifies an ECDSA P-256 chain, so the certificate in `deploy/certs`
+is P-256 and carries the names the bus's ways give the broker.
+
 List the outputs a bus owes in the pipeline, as for the broker; derive names any
 that are missing. `fid provision` writes the way list and the names into a node's
 config (`mqtt.<bus>.discovery`, `.mdns`, `.dns`, `.address`, `.public`; an address
