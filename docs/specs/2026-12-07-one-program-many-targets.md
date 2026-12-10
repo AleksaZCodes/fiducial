@@ -376,7 +376,8 @@ sectors, at least two, past the image limit, clear of the config region.
   the board no pins to give it. Building them first would invent that
   declaration. It is its own piece (a `bus` wire shape in the hardware file, the
   module library's I²C and UART pin roles, and the board's driver), and no step of
-  the product uses either bus.
+  the product uses either bus. (The topology's bus now reaches the controller's pins,
+  as of the node-network spec's part F7; the drivers are still not built.)
 - **A chip crate newer than the toolchain.** CI found that `esp-metadata-generated`
   0.7 needs rustc 1.100 while the Xtensa toolchain `espup` installs is a 1.97
   nightly, so a fresh resolution failed. The derived group workspace now uses

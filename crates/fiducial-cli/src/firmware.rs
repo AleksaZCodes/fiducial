@@ -51,6 +51,101 @@ pub struct Unit {
     /// over the unit's nodes). A way can need something built in: `mdns` needs the
     /// ESP-IDF mDNS component, which a node that never uses it does not carry.
     pub ways: Vec<String>,
+    /// The serial and I²C buses its nodes declare, which the program asks for by
+    /// the topology bus's id (`board.i2c("light")`), each on the controller's pins.
+    pub buses: Vec<BusUse>,
+}
+
+/// A serial or I²C bus of the topology, as it reaches one node's controller.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BusUse {
+    /// The topology bus's id: the name a program asks for.
+    pub name: String,
+    /// `i2c` or `serial` (`rs485`, `rs232` and `uart` buses are all serial).
+    pub kind: String,
+    /// The controller pin wired to each signal, named by the role the module's
+    /// pin has (`i2c-sda`, `i2c-scl`, `uart-tx`, `uart-rx`: the module's own
+    /// view, so a serial line is crossed between the two).
+    pub pins: Vec<BusPin>,
+    /// The line rate of a serial bus, when the topology gives one.
+    pub baud: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BusPin {
+    pub role: String,
+    /// The board's label for the pin.
+    pub pin: String,
+    pub gpio: Option<u8>,
+}
+
+/// The buses a node's hardware carries to its controller: for each `i2c`,
+/// `rs485`, `rs232` or `uart` bus of the topology the node joins, the controller
+/// pin on the wire to the module that speaks its protocol, per signal. A bus whose wires
+/// are not all drawn is left out here; `fid validate` reports it.
+pub fn buses(
+    t: &Topology,
+    node: &topology::Node,
+    h: &modules::Hardware,
+    lib: &BTreeMap<String, ModuleDef>,
+) -> Vec<BusUse> {
+    let Some(mcu) = h
+        .module
+        .iter()
+        .find(|m| m.id == h.board.mcu)
+        .and_then(|m| lib.get(&m.part))
+    else {
+        return Vec::new();
+    };
+    let mut out: Vec<BusUse> = Vec::new();
+    for b in modules::wired_buses(t, node) {
+        let (kind, roles): (&str, [&str; 2]) = match b.kind.as_str() {
+            "i2c" => ("i2c", ["i2c-sda", "i2c-scl"]),
+            "rs485" | "rs232" | "uart" => ("serial", ["uart-tx", "uart-rx"]),
+            _ => continue,
+        };
+        let mut pins = Vec::new();
+        for role in roles {
+            let found = h.wire.iter().find_map(|w| {
+                let on_module = w.ends.iter().any(|e| {
+                    e.split_once('.').is_some_and(|(mid, pin)| {
+                        mid != h.board.mcu
+                            && h.module
+                                .iter()
+                                .find(|m| m.id == mid)
+                                .and_then(|m| lib.get(&m.part))
+                                .filter(|d| d.protocol.as_deref() == Some(b.kind.as_str()))
+                                .and_then(|d| d.pins.get(pin))
+                                .is_some_and(|p| p.roles.iter().any(|r| r == role))
+                    })
+                });
+                on_module
+                    .then(|| {
+                        w.ends
+                            .iter()
+                            .find_map(|e| e.strip_prefix(&format!("{}.", h.board.mcu)))
+                    })
+                    .flatten()
+            });
+            if let Some(pin) = found {
+                pins.push(BusPin {
+                    role: role.to_string(),
+                    pin: pin.to_string(),
+                    gpio: mcu.pins.get(pin).and_then(|p| p.gpio),
+                });
+            }
+        }
+        if pins.len() == roles.len() && !out.iter().any(|u| u.name == b.id) {
+            out.push(BusUse {
+                name: b.id.clone(),
+                kind: kind.to_string(),
+                pins,
+                baud: b.baud,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
 }
 
 /// The ways the buses a node connects to give it for finding a broker.
@@ -191,7 +286,17 @@ pub fn units(
             board.clone(),
         );
         let node_nets = nets(&h, def);
+        let node_buses = buses(t, n, &h, mods);
         if let Some(u) = by_key.get(&key) {
+            if u.buses != node_buses {
+                bail!(
+                    "nodes `{}` and `{}` run program `{program}` on the same board `{board}` but \
+                     reach different serial or I²C buses, so they cannot be one build. Give them \
+                     different programs, or wire them the same.",
+                    u.nodes[0],
+                    n.id
+                );
+            }
             if u.nets != node_nets {
                 bail!(
                     "nodes `{}` and `{}` run program `{program}` on the same board `{board}` but \
@@ -213,6 +318,7 @@ pub fn units(
                 nodes: Vec::new(),
                 nets: node_nets,
                 ways: Vec::new(),
+                buses: node_buses,
             })
             .nodes
             .push(n.id.clone());
@@ -1018,6 +1124,7 @@ mod tests {
             nodes: nodes.iter().map(|s| s.to_string()).collect(),
             nets: Vec::new(),
             ways: Vec::new(),
+            buses: Vec::new(),
         }
     }
 
@@ -1351,5 +1458,99 @@ mod tests {
             none.contains("CHANNELS: usize = 0;") && none.contains("[\n    ]"),
             "{none}"
         );
+    }
+
+    #[test]
+    fn a_bus_reaches_the_controller_pins_its_module_is_wired_to() {
+        let t: Topology = toml::from_str(
+            r#"
+[[system]]
+id = "s"
+nodes = ["n"]
+
+[[node]]
+id = "n"
+kind = "mcu"
+firmware = "p"
+hardware = "h.toml"
+interfaces = ["i2c0", "uart1"]
+
+[[bus]]
+id = "light"
+type = "i2c"
+connect = ["n.i2c0"]
+
+[[bus]]
+id = "field"
+type = "rs485"
+baud = 19200
+connect = ["n.uart1"]
+
+[[bus]]
+id = "unwired"
+type = "uart"
+baud = 9600
+connect = ["n.uart1"]
+"#,
+        )
+        .unwrap();
+        let h: modules::Hardware = toml::from_str(
+            r#"
+[board]
+kind = "modules"
+mcu = "mcu"
+
+[[module]]
+id = "mcu"
+part = "seeed-xiao-esp32c6"
+[[module]]
+id = "lux"
+part = "rohm-bh1750"
+[[module]]
+id = "xcvr"
+part = "seeed-rs485-breakout-xiao"
+
+[[wire]]
+net = "sda"
+ends = ["mcu.D4", "lux.SDA"]
+[[wire]]
+net = "scl"
+ends = ["mcu.D5", "lux.SCL"]
+[[wire]]
+net = "tx"
+ends = ["mcu.D6", "xcvr.TX"]
+[[wire]]
+net = "rx"
+ends = ["mcu.D7", "xcvr.RX"]
+"#,
+        )
+        .unwrap();
+        let lib = modules::library(Path::new("/nonexistent")).unwrap();
+        let v = buses(&t, &t.node[0], &h, &lib);
+        let by = |n: &str| v.iter().find(|b| b.name == n).unwrap();
+        assert_eq!(by("light").kind, "i2c");
+        assert_eq!(
+            by("light")
+                .pins
+                .iter()
+                .map(|p| (p.role.as_str(), p.pin.as_str(), p.gpio))
+                .collect::<Vec<_>>(),
+            [("i2c-sda", "D4", Some(22)), ("i2c-scl", "D5", Some(23))]
+        );
+        assert_eq!(by("field").kind, "serial");
+        assert_eq!(by("field").baud, Some(19200));
+        assert_eq!(by("field").pins[0].pin, "D6");
+        // `unwired` has no module that speaks `uart` wired to the controller.
+        assert_eq!(v.len(), 2);
+        let none = buses(
+            &t,
+            &t.node[0],
+            &toml::from_str::<modules::Hardware>(
+                "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n[[module]]\nid = \"mcu\"\npart = \"seeed-xiao-esp32c6\"\n",
+            )
+            .unwrap(),
+            &lib,
+        );
+        assert!(none.is_empty());
     }
 }

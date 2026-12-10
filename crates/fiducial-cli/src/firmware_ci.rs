@@ -156,6 +156,7 @@ mod tests {
             nodes: vec![node.into()],
             nets: vec![],
             ways: vec![],
+            buses: vec![],
         }
     }
 

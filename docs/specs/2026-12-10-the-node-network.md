@@ -90,7 +90,7 @@ Nothing was run on a board.
 | F4 ✓ 0.70.0 | The server's half: the WebSocket listener and `/mqtt` route, the access point, the unpublished 8883 | derived text; Caddy, Mosquitto and NetworkManager not run |
 | F5 ✓ 0.71.0 | The same `Network` on `embassy`: `esp-radio`, `embassy-net`, `rust-mqtt`, `embedded-tls` | links |
 | F6 ✓ 0.72.0 | The derived CI workflow from `fid build --matrix` | `fid derive --check` |
-| F7 | A bus declaration for serial and I²C | host tests |
+| F7 ✓ 0.73.0 | A bus declaration for serial and I²C | host tests |
 
 ## Not built
 
@@ -247,3 +247,29 @@ on a board derives nothing (a workflow with no jobs is not accepted by GitHub).
   both jobs, a node moved between them makes `--check` fail.
 - **Not verified:** the workflow has not run on GitHub; the `espup install` and
   `ldproxy` steps are the ones the platform's own CI uses.
+
+
+## Shipped in part F7
+
+No new declaration was needed: the topology already declares `i2c`, `rs485`,
+`rs232` and `uart` buses and the hardware file already wires a module that speaks
+one. What was missing was the step between them, so a program had a bus name and
+the board no pins. Now a unit carries `buses`: for each such bus its nodes join,
+the controller pin on the wire to the module that speaks the bus's protocol, per
+signal (`i2c-sda`, `i2c-scl`, `uart-tx`, `uart-rx`, named by the module's own pin
+role, so a serial line is crossed between the module and the controller), and the
+baud rate the topology gives. The program asks for it by the bus's id, which is
+what the host sim already served (`board.i2c("light")`).
+
+- Nodes that share a unit must reach the same buses, as they must wire the same
+  nets.
+- A bus whose wires are not all drawn is left out; `fid validate` already reports a
+  bus no module is wired to.
+- **Not built:** a driver on any chip runtime. A program that asks for a serial
+  line or an I²C bus gets `NotDeclared` on a chip, and `fid build` prints a note for
+  a unit that declares one. The pieces left are the bring-up's `serial` and `i2c`
+  for each runtime (`esp-idf`'s `UartDriver` and `I2cDriver` behind
+  `embedded-io-async` and `embedded-hal-async`; the HAL peripherals on `embassy`)
+  and a pin check of the controller's own bus roles.
+- **Verified here:** host tests (the pin resolution for an I²C and a serial bus,
+  a bus with no module on it, the unit and the matrix JSON). Nothing on a chip.

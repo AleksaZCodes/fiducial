@@ -49,6 +49,14 @@ pub fn run(o: Options) -> Result<()> {
                     u.runtime,
                     u.nodes.join(", ")
                 );
+                for b in &u.buses {
+                    let pins: Vec<String> = b
+                        .pins
+                        .iter()
+                        .map(|p| format!("{} on {}", p.role, p.pin))
+                        .collect();
+                    println!("    bus {} ({}): {}", b.name, b.kind, pins.join(", "));
+                }
             }
         }
         return Ok(());
@@ -58,6 +66,19 @@ pub fn run(o: Options) -> Result<()> {
     let chosen = firmware::select(&all, o.what)?;
     let wanted: BTreeSet<&str> = chosen.iter().map(|u| u.name.as_str()).collect();
 
+    for u in chosen.iter().filter(|u| !u.buses.is_empty()) {
+        println!(
+            "  note: {} declares {} on node {}; no runtime drives serial or I²C on a chip yet, \
+             so a program asking for one gets `NotDeclared` there (it works in the host sim)",
+            u.name,
+            u.buses
+                .iter()
+                .map(|b| format!("`{}`", b.name))
+                .collect::<Vec<_>>()
+                .join(", "),
+            u.nodes.join(", ")
+        );
+    }
     let missing = missing_everywhere(&groups, &wanted, &targets);
     if !missing.is_empty() {
         if o.setup {
