@@ -46,6 +46,24 @@ const BRINGUPS: &[(&str, &str, Bringup)] = &[
         },
     ),
     (
+        "esp-idf",
+        "esp32",
+        Bringup {
+            main: include_str!("../runtimes/esp-idf/esp32/main.rs"),
+            board: include_str!("../runtimes/esp-idf/esp32/board.rs"),
+            extras: &[
+                (
+                    "build.rs",
+                    include_str!("../runtimes/esp-idf/esp32/build.rs"),
+                ),
+                (
+                    "sdkconfig.defaults",
+                    include_str!("../runtimes/esp-idf/esp32/sdkconfig.defaults"),
+                ),
+            ],
+        },
+    ),
+    (
         "embassy",
         "stm32",
         Bringup {

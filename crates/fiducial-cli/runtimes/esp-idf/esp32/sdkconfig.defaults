@@ -1,0 +1,6 @@
+# Derived by fid build — do not edit.
+# The main task's stack: a program's futures live on it.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+# A task that does not feed the watchdog for five seconds resets the chip.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=5

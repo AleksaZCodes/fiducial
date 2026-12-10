@@ -118,8 +118,14 @@ nets; otherwise derive says which two disagree.
 
 `fid build` also refuses an image larger than the target allows (the row's
 `image_kib`, else up to where the config region begins). Today the ESP32, RP2 and
-STM32 families have a bring-up under `embassy`; the `esp-idf` runtime builds the
-program as a library until its own arrives.
+STM32 families have a bring-up under `embassy`, and the ESP32 family has one under
+`esp-idf` (`runtime = "esp-idf"` on a node): a `std` binary on FreeRTOS with the
+same `Board` (digital I/O, calibrated ADC, storage in NVS, identity, reset reason,
+a delay on the task timer). It builds ESP-IDF itself, so `fid build` needs a
+download of about a gigabyte on the first build, `ldproxy` on the path, and the
+pinned toolchain the row names (`fid build --setup` installs it); set `IDF_PATH`
+to use a release you already unpacked. The ESP32-S3 row needs `espup` and is built
+only where it is installed.
 
 `--features` names Cargo features of the program, and each program that declares
 one receives it: a test build that swaps a sensor for a simulated one is a
@@ -127,7 +133,8 @@ feature, not a second program.
 
 ## Not here yet
 
-The network stack for a node with an IP interface, a bus declaration for serial
-and I²C, an analog net on a chip's second ADC (not readable with Wi-Fi on), and the `esp-idf` runtime's build
-(`docs/specs/2026-12-07-one-program-many-targets.md`, part E). `fid flash` on a
+The node's network (`Board::network` is `NoNetwork` on every runtime until parts
+F3 and F5 of `docs/specs/2026-12-10-the-node-network.md`), a bus declaration for
+serial and I²C, and an analog net on a chip's second ADC (not readable with Wi-Fi
+on). `fid flash` on a
 unit with no bring-up needs `--binary`.

@@ -625,11 +625,16 @@ fn resolve_firmware(
         return Some(Firmware::Runtime(name.to_string()));
     }
     let family = &targets.get(name)?.family;
-    // The runtime with a bring-up for the family first, else the first that lists it.
-    runtimes
+    // The first runtime (by id, so `embassy` before `esp-idf`) with a bring-up for
+    // the family, else the first that lists it. The capability is the same either
+    // way; the choice only decides which summary is printed.
+    let on: Vec<_> = runtimes
         .values()
         .filter(|r| r.families.contains(family))
-        .max_by_key(|r| crate::runtimes::bringup(&r.id, family).is_some())
+        .collect();
+    on.iter()
+        .find(|r| crate::runtimes::bringup(&r.id, family).is_some())
+        .or(on.first())
         .map(|r| Firmware::Runtime(r.id.clone()))
 }
 
@@ -806,6 +811,14 @@ mod firmware_tests {
         );
         assert!(!embassy.contains("library only"), "{embassy}");
         let idf = runtime_summary(&r["esp-idf"], &t);
+        assert!(
+            idf.contains("esp32c6") && !idf.contains("library only"),
+            "{idf}"
+        );
+        // A runtime row with no bring-up for a family says so.
+        let mut none = t.clone();
+        none.get_mut("esp32c6").unwrap().hal.remove("esp-idf");
+        let idf = runtime_summary(&r["esp-idf"], &none);
         assert!(idf.contains("esp32c6 (library only)"), "{idf}");
     }
 }

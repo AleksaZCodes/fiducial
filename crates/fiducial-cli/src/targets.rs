@@ -53,6 +53,17 @@ pub struct Target {
     pub storage: Option<StorageRegion>,
 }
 
+impl Target {
+    /// The toolchain a unit of `runtime` is built with: the runtime's own when
+    /// its `[hal.<runtime>]` row names one, otherwise the target's.
+    pub fn toolchain_for(&self, runtime: &str) -> &Toolchain {
+        self.hal
+            .get(runtime)
+            .and_then(|h| h.toolchain.as_ref())
+            .unwrap_or(&self.toolchain)
+    }
+}
+
 /// The flash region a board's `Storage` keeps values in.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,6 +126,33 @@ pub struct Toolchain {
     pub components: Vec<String>,
 }
 
+impl Toolchain {
+    fn problems(&self, at: &str, out: &mut Vec<String>) {
+        for (k, v) in [("triple", &self.triple), ("channel", &self.channel)] {
+            if v.trim().is_empty() {
+                out.push(format!("`{at}.{k}` is empty"));
+            }
+        }
+        if !INSTALLERS.contains(&self.installer.as_str()) {
+            out.push(format!(
+                "{at}.installer `{}` is not one of {}",
+                self.installer,
+                INSTALLERS.join(", ")
+            ));
+        }
+        for b in &self.build_std {
+            if !["core", "alloc", "std", "panic_abort"].contains(&b.as_str()) {
+                out.push(format!(
+                    "{at}.build_std `{b}` is not core, alloc, std or panic_abort"
+                ));
+            }
+        }
+        if self.components.iter().any(|c| c.trim().is_empty()) {
+            out.push(format!("{at}.components holds an empty name"));
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hal {
@@ -133,6 +171,20 @@ pub struct Hal {
     /// chips it cannot be read while Wi-Fi is on, so an analog net on it is not built.
     #[serde(default)]
     pub adc1: Vec<u8>,
+    /// The toolchain this runtime builds with, when it is not the target's: a
+    /// `std` runtime has its own triple and builds the standard library.
+    #[serde(default)]
+    pub toolchain: Option<Toolchain>,
+    /// The runner's build dependencies, as `Cargo.toml` lines (`embuild`, for a
+    /// runtime whose build script has to pass on what the C SDK produced).
+    #[serde(default)]
+    pub build_deps: Vec<String>,
+    /// The linker the runtime's triple needs, when it is not the default one.
+    #[serde(default)]
+    pub linker: Option<String>,
+    /// Environment variables `fid build` sets for this runtime's compile.
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -223,34 +275,16 @@ impl Target {
             ("family", &self.family),
             ("arch", &self.arch),
             ("source", &self.source),
-            ("toolchain.triple", &self.toolchain.triple),
-            ("toolchain.channel", &self.toolchain.channel),
         ] {
             if v.trim().is_empty() {
                 out.push(format!("`{k}` is empty"));
             }
         }
-        if !INSTALLERS.contains(&self.toolchain.installer.as_str()) {
-            out.push(format!(
-                "toolchain.installer `{}` is not one of {}",
-                self.toolchain.installer,
-                INSTALLERS.join(", ")
-            ));
-        }
-        for b in &self.toolchain.build_std {
-            if !["core", "alloc", "std", "panic_abort"].contains(&b.as_str()) {
-                out.push(format!(
-                    "toolchain.build_std `{b}` is not core, alloc, std or panic_abort"
-                ));
+        self.toolchain.problems("toolchain", &mut out);
+        for (rt, h) in &self.hal {
+            if let Some(t) = &h.toolchain {
+                t.problems(&format!("hal.{rt}.toolchain"), &mut out);
             }
-        }
-        if self
-            .toolchain
-            .components
-            .iter()
-            .any(|c| c.trim().is_empty())
-        {
-            out.push("toolchain.components holds an empty name".into());
         }
         for (rt, h) in &self.hal {
             if h.crates.is_empty()

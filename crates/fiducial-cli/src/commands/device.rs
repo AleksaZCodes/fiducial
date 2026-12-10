@@ -80,7 +80,7 @@ fn binary_of(r: &Resolved, given: &Option<String>) -> Option<String> {
             .join(firmware::BUILD_DIR)
             .join(&r.group)
             .join("target")
-            .join(&r.target.toolchain.triple)
+            .join(&r.target.toolchain_for(&r.unit.runtime).triple)
             .join("release")
             .join(&r.unit.name);
         p.exists().then(|| p.display().to_string())
