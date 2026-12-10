@@ -85,7 +85,7 @@ Nothing was run on a board.
 | Part | Contents | Verified here |
 |---|---|---|
 | F1 ✓ 0.67.0 | `fiducial-board::net`: the `Network` part of `Board`, the way list, the resolver and the accept rules; `address` and `public` ways in the bus declaration, `fid provision` writes the Wi-Fi list | host tests |
-| F2 | The `esp-idf` bring-up for the ESP32 family: GPIO, ADC, storage, identity, reset reason; the derived std runner; C6 linked, S3 in CI | C6 links |
+| F2 ✓ 0.68.0 | The `esp-idf` bring-up for the ESP32 family: GPIO, ADC, storage, identity, reset reason; the derived std runner; C6 linked, S3 in CI | C6 links |
 | F3 | The node's network on `esp-idf-svc`: Wi-Fi with several networks, the resolver, MQTT over TLS and over WebSocket, SNTP | C6 links |
 | F4 | The server's half: the WebSocket listener and `/mqtt` route, the access point, the unpublished 8883 | derived text; Caddy, Mosquitto and NetworkManager not run |
 | F5 | The same `Network` on `embassy`: `esp-radio`, `embassy-net`, `rust-mqtt`, `embedded-tls` | links |
@@ -98,3 +98,33 @@ A node-to-node path (nodes talk through the broker), a second broker, OTA over
 the public way (`fiducial-ota` covers the signing; the transport is its own
 decision), and any change to the pump rules: they stay local and never wait for
 the link.
+
+## Shipped in part F2
+
+The `esp-idf` runtime builds for the ESP32 family: `[hal.esp-idf]` in a target row
+carries its own toolchain (`triple`, `channel`, `build_std`), a `linker`, `env`
+for the compile and `build_deps` (`embuild`), and a unit's group, link flags and
+output path follow the runtime's triple, not the target's. `fid build` of an
+ESP32-C6 `esp-idf` unit links a `std` binary in this container (about two minutes
+once ESP-IDF is downloaded and built), through `esp-idf-sys` 0.39 and
+`esp-idf-svc` 0.54 on ESP-IDF v5.4.1.
+
+- **The toolchain is pinned to a release, `1.100.1`, with `RUSTC_BOOTSTRAP=1`
+  for `-Zbuild-std`,** not a nightly: the first build, on `nightly-2026-12-01`,
+  failed compiling `std` for this triple (`libc::stat` has no `st_atime`), and
+  the release that the earlier probe used builds. The row's comment says why.
+- **A rustup channel can now be a release or a dated nightly:** the installed
+  check matched only the first word of a `rustup toolchain list` line, so
+  `nightly-2026-12-01` and `1.100.1` read as missing; and a `std` triple is no
+  longer asked of `rustup target add`, which cannot install it.
+- **Storage is NVS, not raw flash.** The `esp-idf` board keeps a program's values
+  in the chip's NVS partition under a 56-bit hash of the key (NVS keys are at most
+  15 bytes); the target's `[storage]` sectors are not used by this runtime. The
+  identity is read from the config region by `esp_flash_read`, written by the same
+  `fid provision` command as on the other runtimes.
+- **The delay is the ESP-IDF task timer** (`EspAsyncTimer`), so concurrent futures
+  keep running while one waits, on `esp_idf_svc::hal::task::block_on`.
+- **Verified here:** the C6 unit derives and links, with an analog net, an output
+  and the NVS storage compiled in. **Not verified:** anything running; the
+  ESP32-S3 `esp-idf` build (Xtensa, `espup`); the build from a clean machine,
+  which a non-gating CI job (`firmware (ESP32-C6, esp-idf)`) now tries.

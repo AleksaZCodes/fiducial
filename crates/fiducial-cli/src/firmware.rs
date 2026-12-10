@@ -200,7 +200,7 @@ pub fn units(
 pub fn groups(units: Vec<Unit>, targets: &BTreeMap<String, Target>) -> Vec<Group> {
     let mut out: BTreeMap<String, Group> = BTreeMap::new();
     for u in units {
-        let tc = &targets[&u.target].toolchain;
+        let tc = targets[&u.target].toolchain_for(&u.runtime);
         let mut std = tc.build_std.clone();
         std.sort();
         let mut name = format!("{}-{}", tc.installer, tc.channel);
@@ -242,11 +242,17 @@ pub fn render_toolchain(g: &Group) -> String {
             .collect::<Vec<_>>()
             .join(", ")
     };
+    // A triple the standard library is built for on a rustup channel is not a
+    // target rustup can install, so the file does not ask for it.
+    let targets = if g.installer == "rustup" && !g.build_std.is_empty() {
+        String::new()
+    } else {
+        format!("targets = [{}]\n", list(&g.triples))
+    };
     format!(
-        "# Derived by fid build — do not edit.\n[toolchain]\nchannel = \"{}\"\ncomponents = [{}]\ntargets = [{}]\n",
+        "# Derived by fid build — do not edit.\n[toolchain]\nchannel = \"{}\"\ncomponents = [{}]\n{targets}",
         g.channel,
         list(&g.components),
-        list(&g.triples)
     )
 }
 
@@ -316,14 +322,28 @@ pub fn render_runner_manifest(r: &Runner) -> String {
         r.package, u.program
     ));
     if r.bringup().is_some() {
+        // Flash-backed storage is for the runtimes that keep values in raw flash;
+        // `esp-idf` keeps them in NVS and does not link that code.
+        let features = if u.runtime == "esp-idf" {
+            ""
+        } else {
+            ", features = [\"flash-storage\"]"
+        };
         s.push_str(&format!(
-            "fiducial-board = {{ version = \"{}\", features = [\"flash-storage\"] }}\n",
+            "fiducial-board = {{ version = \"{}\"{features} }}\n",
             crate::capability::PLATFORM_VERSION
         ));
         if let Some(h) = r.target.hal.get(&u.runtime) {
             for d in &h.deps {
                 s.push_str(d);
                 s.push('\n');
+            }
+            if !h.build_deps.is_empty() {
+                s.push_str("\n[build-dependencies]\n");
+                for d in &h.build_deps {
+                    s.push_str(d);
+                    s.push('\n');
+                }
             }
         }
     }
@@ -424,9 +444,10 @@ pub fn render_runner_main(r: &Runner) -> Option<(String, String)> {
         .replace("@@BOARD@@", &r.unit.board)
         .replace("@@PACKAGE@@", &r.package.replace('-', "_"))
         .replace("@@START@@", &hal.start);
-    let adc = match r.target.family.as_str() {
-        "rp2" => render_adc_rp2(&r.unit.nets, &hal.adc1),
-        "stm32" => render_adc_stm32(&r.unit.nets, &hal.adc1),
+    let adc = match (r.unit.runtime.as_str(), r.target.family.as_str()) {
+        ("esp-idf", _) => render_adc_idf(&r.unit.nets, &hal.adc1),
+        (_, "rp2") => render_adc_rp2(&r.unit.nets, &hal.adc1),
+        (_, "stm32") => render_adc_stm32(&r.unit.nets, &hal.adc1),
         _ => render_adc(&r.unit.nets, &hal.adc1),
     };
     let board = b.board.replace("// @@ADC@@", &adc);
@@ -455,6 +476,38 @@ pub fn render_runner_extras(r: &Runner) -> Vec<(&'static str, String)> {
             )
         })
         .collect()
+}
+
+/// The analog inputs of a unit under the `esp-idf` runtime: each net is a typed
+/// pin of the HAL's `Pins`, read through one shared oneshot ADC driver with the
+/// chip's calibration, behind a closure so the board names no pin type.
+fn render_adc_idf(nets: &[Net], adc1: &[u8]) -> String {
+    let chans: Vec<(&str, u8)> = nets
+        .iter()
+        .filter(|n| n.usage == "analog-in")
+        .filter_map(|n| {
+            n.gpio
+                .filter(|g| adc1.contains(g))
+                .map(|g| (n.name.as_str(), g))
+        })
+        .collect();
+    let mut s = String::from(
+        "#[allow(unused_variables, unused_mut)]\nfn build_adc(adc1: ADC1<'static>, pins: Pins) -> Vec<(&'static str, Reader)> {\n    let mut out: Vec<(&'static str, Reader)> = Vec::new();\n",
+    );
+    if chans.is_empty() {
+        s.push_str("    out\n}\n");
+        return s;
+    }
+    s.push_str(
+        "    let Ok(adc) = AdcDriver::new(adc1) else {\n        return out;\n    };\n    let adc = Arc::new(adc);\n    let config = AdcChannelConfig {\n        attenuation: attenuation::DB_12,\n        calibration: Calibration::Curve,\n        ..Default::default()\n    };\n",
+    );
+    for (name, g) in &chans {
+        s.push_str(&format!(
+            "    if let Ok(mut ch) = AdcChannelDriver::new(adc.clone(), pins.gpio{g}, &config) {{\n        out.push((\"{name}\", Box::new(move || ch.read().unwrap_or(0))));\n    }}\n"
+        ));
+    }
+    s.push_str("    out\n}\n");
+    s
 }
 
 /// The analog inputs of a unit on an STM32 chip: each net is a pin's peripheral
@@ -583,38 +636,47 @@ pub fn render_cargo_config(
     g: &Group,
     targets: &BTreeMap<String, Target>,
 ) -> Result<Option<String>> {
-    let mut by_triple: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    // Per triple: the link flags and the linker, which units sharing a triple
+    // must agree on.
+    let mut by_triple: BTreeMap<String, (Vec<String>, Option<String>)> = BTreeMap::new();
     for u in &g.units {
         let t = &targets[&u.target];
         let Some(h) = t.hal.get(&u.runtime) else {
             continue;
         };
-        if h.rustflags.is_empty() {
+        if h.rustflags.is_empty() && h.linker.is_none() {
             continue;
         }
-        if let Some(prev) = by_triple.get(&t.toolchain.triple) {
-            if prev != &h.rustflags {
+        let triple = &t.toolchain_for(&u.runtime).triple;
+        let this = (h.rustflags.clone(), h.linker.clone());
+        if let Some(prev) = by_triple.get(triple) {
+            if prev != &this {
                 bail!(
-                    "targets in group `{}` share the triple `{}` and disagree on their \
-                     link flags",
-                    g.name,
-                    t.toolchain.triple
+                    "targets in group `{}` share the triple `{triple}` and disagree on their \
+                     link flags or linker",
+                    g.name
                 );
             }
         }
-        by_triple.insert(t.toolchain.triple.clone(), h.rustflags.clone());
+        by_triple.insert(triple.clone(), this);
     }
     if by_triple.is_empty() {
         return Ok(None);
     }
     let mut s = String::from("# Derived by fid build — do not edit.\n");
-    for (triple, flags) in by_triple {
-        let list = flags
-            .iter()
-            .map(|f| format!("{f:?}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        s.push_str(&format!("[target.{triple}]\nrustflags = [{list}]\n"));
+    for (triple, (flags, linker)) in by_triple {
+        s.push_str(&format!("[target.{triple}]\n"));
+        if let Some(l) = linker {
+            s.push_str(&format!("linker = {l:?}\n"));
+        }
+        if !flags.is_empty() {
+            let list = flags
+                .iter()
+                .map(|f| format!("{f:?}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            s.push_str(&format!("rustflags = [{list}]\n"));
+        }
     }
     Ok(Some(s))
 }
@@ -775,16 +837,21 @@ pub fn missing_toolchain(
     installed_toolchains: &str,
     installed_targets: &BTreeSet<String>,
 ) -> Vec<String> {
-    let have = installed_toolchains
-        .lines()
-        .any(|l| l.split(['-', ' ']).next() == Some(g.channel.as_str()));
+    // A line of `rustup toolchain list` is the channel, then `-<host triple>`, a
+    // space or nothing (`esp`); a pinned release (`1.100.1`) or a dated channel (`nightly-2026-12-01`) has dots and dashes of its own.
+    let have = installed_toolchains.lines().any(|l| {
+        l.strip_prefix(g.channel.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', ' ']))
+    });
     if !have {
         return vec![match g.installer.as_str() {
             "espup" => "espup install".to_string(),
             _ => format!("rustup toolchain install {}", g.channel),
         }];
     }
-    if g.installer == "espup" {
+    // A triple `std` is built for has no prebuilt target to add: the standard
+    // library is compiled for it (`-Zbuild-std`).
+    if g.installer == "espup" || !g.build_std.is_empty() {
         return Vec::new();
     }
     triples
@@ -882,16 +949,34 @@ mod tests {
     fn a_runner_depends_on_its_program_and_re_exports_run() {
         let mut u = unit("room", "esp32c6", "xiao", &["a"]);
         u.runtime = "esp-idf".into();
-        let t = lib();
+        let mut t = lib();
         let r = Runner {
             unit: &u,
             target: &t["esp32c6"],
             package: "program-room",
             features: &[],
         };
-        // The `esp-idf` runtime has no bring-up yet: a library that proves it compiles.
-        assert!(render_runner_manifest(&r)
-            .contains("program-room = { path = \"../../../programs/room\" }"));
+        // With a bring-up the runner is a std binary: the program, `esp-idf-svc`,
+        // and `embuild` for the build script; no flash-backed storage.
+        let m = render_runner_manifest(&r);
+        assert!(m.contains("program-room = { path = \"../../../programs/room\" }"));
+        assert!(
+            m.contains("esp-idf-svc") && m.contains("[build-dependencies]"),
+            "{m}"
+        );
+        assert!(!m.contains("flash-storage"), "{m}");
+        let (main, board) = render_runner_main(&r).unwrap();
+        assert!(main.contains("program_room::run(board)") && !main.contains("no_std"));
+        assert!(board.contains("AdcDriver"), "{board}");
+        // A row with no `[hal.esp-idf]` has no bring-up: a library that proves the
+        // program compiles for the target.
+        t.get_mut("esp32c6").unwrap().hal.remove("esp-idf");
+        let r = Runner {
+            unit: &u,
+            target: &t["esp32c6"],
+            package: "program-room",
+            features: &[],
+        };
         assert!(render_runner_main(&r).is_none());
         assert!(render_runner_source(&r).contains("pub use program_room::run;"));
     }
@@ -991,11 +1076,22 @@ mod tests {
             c.contains("[target.thumbv6m-none-eabi]") && c.contains("-Tlink-rp.x"),
             "{c}"
         );
-        // A runtime with no bring-up has no link flags to write.
+        // The `std` runtime links through `ldproxy` and, with its own triple, is a
+        // group of its own with its own build of the standard library.
         let mut idf = unit("room", "esp32c6", "xiao", &["c"]);
         idf.runtime = "esp-idf".into();
         let g = &groups(vec![idf], &t)[0];
-        assert!(render_cargo_config(g, &t).unwrap().is_none());
+        assert!(
+            g.name.contains("1.100.1") && g.name.contains("std"),
+            "{}",
+            g.name
+        );
+        assert_eq!(g.triples, ["riscv32imac-esp-espidf"]);
+        let c = render_cargo_config(g, &t).unwrap().unwrap();
+        assert!(
+            c.contains("[target.riscv32imac-esp-espidf]") && c.contains("linker = \"ldproxy\""),
+            "{c}"
+        );
     }
 
     #[test]
@@ -1013,6 +1109,43 @@ mod tests {
         );
         let done: BTreeSet<String> = ["thumbv6m-none-eabi".to_string()].into();
         assert!(missing_toolchain(g, &g.triples, have, &done).is_empty());
+    }
+
+    #[test]
+    fn a_pinned_release_is_found_and_a_std_triple_has_no_target_to_add() {
+        let mut idf = unit("room", "esp32c6", "xiao", &["a"]);
+        idf.runtime = "esp-idf".into();
+        let g = &groups(vec![idf], &lib())[0];
+        let none = BTreeSet::new();
+        let have =
+            "stable-x86_64-unknown-linux-gnu (active, default)\n1.100.1-x86_64-unknown-linux-gnu\n";
+        // Present: nothing to install, and no `target add` for a tier-3 triple.
+        assert!(missing_toolchain(g, &g.triples, have, &none).is_empty());
+        // `espup` installs a toolchain called `esp`, which `rustup toolchain list` prints bare.
+        let mut xt = unit("room", "esp32s3", "xiao", &["a"]);
+        xt.runtime = "embassy".into();
+        let xg = &groups(vec![xt], &lib())[0];
+        assert_eq!(xg.installer, "espup");
+        {
+            assert!(missing_toolchain(
+                xg,
+                &xg.triples,
+                "stable-x86_64-unknown-linux-gnu\nesp\n",
+                &none
+            )
+            .is_empty());
+        }
+        // Absent: only the toolchain, by its full channel name.
+        assert_eq!(
+            missing_toolchain(g, &g.triples, "stable-x86_64-unknown-linux-gnu\n", &none),
+            ["rustup toolchain install 1.100.1"]
+        );
+        // The file does not ask rustup for a target it cannot install.
+        let f = render_toolchain(g);
+        assert!(
+            f.contains("channel = \"1.100.1\"") && !f.contains("targets"),
+            "{f}"
+        );
     }
 
     #[test]

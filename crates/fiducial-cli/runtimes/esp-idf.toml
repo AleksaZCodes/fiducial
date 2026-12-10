@@ -4,6 +4,8 @@ std         = true
 
 families = ["esp32"]
 
-# Not built yet: the build needs ESP-IDF itself and a pinned nightly, and nothing
-# here has run it. A unit with this runtime compiles its program for the target
-# and links nothing.
+# Built by `fid build` from `[hal.esp-idf]` in a target row: its own triple
+# (`riscv32imac-esp-espidf`, `xtensa-esp32s3-espidf`), a pinned toolchain that
+# builds the standard library, `ldproxy` as the linker, and ESP-IDF itself, which
+# `esp-idf-sys` fetches (or finds at `IDF_PATH`). The bring-up for the ESP32
+# family is in `runtimes/esp-idf/esp32/`.

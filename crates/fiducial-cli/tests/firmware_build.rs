@@ -471,6 +471,50 @@ fn an_esp32_unit_links_a_binary_with_the_boards_nets() {
     assert_eq!(&bytes[..4], b"\x7FELF");
 }
 
+/// The `esp-idf` runtime builds ESP-IDF itself, which is a download of a gigabyte
+/// and a pinned toolchain, so it runs only where `FIDUCIAL_IDF` is set (the CI job
+/// that has them, or a machine that does). `IDF_PATH` may point at an unpacked
+/// release; without it the build fetches one.
+#[test]
+fn an_esp_idf_unit_links_a_std_binary_with_the_boards_nets() {
+    if std::env::var_os("FIDUCIAL_IDF").is_none() {
+        eprintln!("skipped: FIDUCIAL_IDF is not set");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = product(tmp.path());
+    std::fs::write(
+        root.join("hardware/c6.toml"),
+        "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n\n[[module]]\nid = \"mcu\"\npart = \"seeed-xiao-esp32c6\"\n\n\
+         [[wire]]\nnet = \"valve\"\nuse = \"output\"\nends = [\"mcu.D4\", \"mcu.GND\"]\n\n\
+         [[wire]]\nnet = \"light\"\nuse = \"analog-in\"\nends = [\"mcu.D0\", \"mcu.GND\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("topology.toml"),
+        "[[system]]\nid = \"site\"\nnodes = [\"d\"]\n\n[[node]]\nid = \"d\"\nkind = \"mcu\"\nruntime = \"esp-idf\"\nfirmware = \"example\"\nhardware = \"hardware/c6.toml\"\ninterfaces = []\n",
+    )
+    .unwrap();
+
+    let out = run(&root, &["build", "d"]);
+    let t = text(&out);
+    assert!(out.status.success(), "{t}");
+    assert!(
+        t.contains("✓ example-esp32c6-seeed-xiao-esp32c6 (riscv32imac-esp-espidf)"),
+        "{t}"
+    );
+
+    let ws = root.join("firmware/.build/rustup-1.100.1-std-panic_abort-std");
+    let unit = ws.join("example-esp32c6-seeed-xiao-esp32c6");
+    let board_rs = std::fs::read_to_string(unit.join("src/board.rs")).unwrap();
+    assert!(board_rs.contains("pins.gpio0"), "{board_rs}");
+    let cfg = std::fs::read_to_string(ws.join(".cargo/config.toml")).unwrap();
+    assert!(cfg.contains("linker = \"ldproxy\""), "{cfg}");
+    let elf = ws.join("target/riscv32imac-esp-espidf/release/example-esp32c6-seeed-xiao-esp32c6");
+    let bytes = std::fs::read(&elf).unwrap_or_else(|_| panic!("no {}", elf.display()));
+    assert_eq!(&bytes[..4], b"\x7FELF");
+}
+
 /// The ESP32-S3 is Xtensa, which only `espup` installs: this runs where it is,
 /// and is skipped where it is not (the CI job that installs it runs it).
 #[test]

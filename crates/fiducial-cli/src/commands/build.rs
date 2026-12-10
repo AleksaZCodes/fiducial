@@ -84,12 +84,16 @@ pub fn run(o: Options) -> Result<()> {
     for g in &groups {
         for u in g.units.iter().filter(|u| wanted.contains(u.name.as_str())) {
             let t = &targets[&u.target];
+            let tc = t.toolchain_for(&u.runtime);
             let mut cmd = Command::new("cargo");
             cmd.current_dir(root.join(firmware::BUILD_DIR).join(&g.name));
             cmd.arg(format!("+{}", g.channel));
             cmd.arg(if o.check { "check" } else { "build" });
             cmd.args(["--release", "--quiet", "-p", &u.name, "--target"]);
-            cmd.arg(&t.toolchain.triple);
+            cmd.arg(&tc.triple);
+            if let Some(h) = t.hal.get(&u.runtime) {
+                cmd.envs(&h.env);
+            }
             if !o.features.is_empty() {
                 cmd.arg("--features").arg(o.features.join(","));
             }
@@ -103,7 +107,7 @@ pub fn run(o: Options) -> Result<()> {
                 "  {} {} ({})",
                 if ok.success() { "✓" } else { "✗" },
                 u.name,
-                t.toolchain.triple
+                tc.triple
             );
             if !ok.success() {
                 failed.push(u.name.clone());
@@ -112,7 +116,7 @@ pub fn run(o: Options) -> Result<()> {
                     .join(firmware::BUILD_DIR)
                     .join(&g.name)
                     .join("target")
-                    .join(&t.toolchain.triple)
+                    .join(&tc.triple)
                     .join("release")
                     .join(&u.name);
                 if let Some(problem) = size_problem(u, t, &elf) {
@@ -175,7 +179,7 @@ fn triples_of(g: &Group, wanted: &BTreeSet<&str>, ts: &BTreeMap<String, Target>)
         .units
         .iter()
         .filter(|u| wanted.contains(u.name.as_str()))
-        .map(|u| ts[&u.target].toolchain.triple.clone())
+        .map(|u| ts[&u.target].toolchain_for(&u.runtime).triple.clone())
         .collect();
     v.sort();
     v.dedup();

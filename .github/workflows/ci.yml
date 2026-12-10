@@ -352,6 +352,35 @@ jobs:
           . "$HOME/export-esp.sh"
           cargo test -p fiducial-cli --test firmware_build esp32s3 -- --nocapture
 
+  # The `esp-idf` runtime: a unit that builds ESP-IDF itself (a download of about
+  # a gigabyte, built with CMake) and Rust's standard library for the C6's triple.
+  # It was run once by hand against a release archive; this job is the first run
+  # from a clean machine, so it does not gate a merge yet: remove
+  # `continue-on-error` once a run of it has been seen green.
+  firmware-esp-idf:
+    name: firmware (ESP32-C6, esp-idf)
+    needs: changes
+    if: needs.changes.outputs.firmware == 'true'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install the toolchain the target row pins
+        run: rustup toolchain install 1.100.1 --profile minimal -c rust-src
+
+      - name: Install ESP-IDF's host tools
+        run: sudo apt-get install -y cmake ninja-build python3-venv libusb-1.0-0 libudev-dev
+
+      - name: Install the linker the row names
+        run: cargo install ldproxy --locked --version 0.3.5
+
+      - name: Derive, build and link an ESP32-C6 unit on the std runtime
+        run: FIDUCIAL_IDF=1 cargo test -p fiducial-cli --test firmware_build an_esp_idf_unit -- --nocapture
+
   # ── The worked example: a whole product, end to end ───────────────────────
   #
   # examples/sensor-stick is the platform's public worked example and the
