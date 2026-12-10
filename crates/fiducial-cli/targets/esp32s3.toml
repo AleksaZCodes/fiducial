@@ -21,19 +21,32 @@ crates = ["esp-hal", "esp-rtos", "esp-bootloader-esp-idf", "esp-backtrace", "esp
 # The same crates as the C6, with this chip's feature. The Xtensa toolchain is
 # not installable where this was written, so this row is built only by CI.
 deps = [
-  'esp-hal = { version = "1.2", features = ["esp32s3", "defmt", "unstable"] }',
-  'esp-rtos = { version = "0.4", features = ["esp32s3", "embassy", "defmt"] }',
-  'esp-bootloader-esp-idf = { version = "0.6", features = ["esp32s3"] }',
-  'esp-backtrace = { version = "0.20", features = ["esp32s3", "panic-handler", "defmt"] }',
-  'esp-println = { version = "0.18", features = ["esp32s3", "defmt-espflash"] }',
-  'esp-storage = { version = "0.10", features = ["esp32s3", "embedded-storage"] }',
+  'esp-hal = { version = "1.3", features = ["esp32s3", "defmt", "unstable"] }',
+  'esp-rtos = { version = "0.5", features = ["esp32s3", "embassy", "defmt"] }',
+  'esp-bootloader-esp-idf = { version = "0.7", features = ["esp32s3"] }',
+  'esp-backtrace = { version = "0.21", features = ["esp32s3", "panic-handler", "defmt"] }',
+  'esp-println = { version = "0.19", features = ["esp32s3", "defmt-espflash"] }',
+  'esp-storage = { version = "0.11", features = ["esp32s3", "embedded-storage"] }',
   'embassy-executor = { version = "0.10", default-features = false }',
   'embassy-time = { version = "0.5", default-features = false }',
   'embassy-sync = { version = "0.7", default-features = false }',
   'defmt = "1"',
 ]
 rustflags = ["-C", "link-arg=-Tlinkall.x", "-C", "link-arg=-Tdefmt.x"]
-start = "esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);"
+# The network, for a unit whose buses declare `discovery`: the radio, the IP
+# stack, TLS and the heap they need. A unit with no link carries none of it.
+net_deps = [
+  # `esp-rtos` hands the radio its semaphores, queues and tasks, and the heap.
+  'esp-rtos = { version = "0.5", features = ["esp32s3", "embassy", "defmt", "esp-radio", "esp-alloc"] }',
+  'esp-radio = { version = "1.0.0-rc.0", features = ["esp32s3", "wifi", "unstable", "defmt"] }',
+  'esp-alloc = "0.12"',
+  'embassy-net = { version = "0.9", features = ["tcp", "udp", "dns", "dhcpv4", "medium-ethernet", "proto-ipv4", "multicast", "mdns"] }',
+  'embedded-tls = { version = "0.19", default-features = false, features = ["rustpki"] }',
+  'embassy-futures = "0.1"',
+  'rand_core = { version = "0.6", default-features = false }',
+  'static_cell = "2"',
+]
+start = "esp_rtos::start(timg0.timer0);"
 adc1 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
 [hal.esp-idf]

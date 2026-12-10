@@ -373,7 +373,16 @@ pub fn render_runner_manifest(r: &Runner) -> String {
             crate::capability::PLATFORM_VERSION
         ));
         if let Some(h) = r.target.hal.get(&u.runtime) {
-            for d in &h.deps {
+            // A network dependency that names a crate the runtime already has
+            // replaces that line (the same crate with more features), never repeats it.
+            let net: &[String] = if u.ways.is_empty() { &[] } else { &h.net_deps };
+            let name = |d: &str| d.split(['=', ' ']).next().unwrap_or("").to_string();
+            let swapped: Vec<String> = net.iter().map(|d| name(d)).collect();
+            for d in h.deps.iter().filter(|d| !swapped.contains(&name(d))) {
+                s.push_str(d);
+                s.push('\n');
+            }
+            for d in net {
                 s.push_str(d);
                 s.push('\n');
             }
@@ -488,6 +497,18 @@ pub fn render_unit_source(r: &Runner) -> String {
     s
 }
 
+/// Whether the `embassy` runner for this unit carries a network: its buses declare
+/// ways of finding a broker, and the chip has a Wi-Fi radio.
+fn networked(r: &Runner) -> bool {
+    r.unit.runtime == "embassy"
+        && !r.unit.ways.is_empty()
+        && r.target.facts.radios.iter().any(|x| x == "wifi")
+        && r.target
+            .hal
+            .get("embassy")
+            .is_some_and(|h| !h.net_deps.is_empty())
+}
+
 /// A runner's `src/main.rs`, from the runtime's bring-up for the unit's family.
 pub fn render_runner_main(r: &Runner) -> Option<(String, String)> {
     let b = r.bringup()?;
@@ -499,13 +520,39 @@ pub fn render_runner_main(r: &Runner) -> Option<(String, String)> {
         .replace("@@BOARD@@", &r.unit.board)
         .replace("@@PACKAGE@@", &r.package.replace('-', "_"))
         .replace("@@START@@", &hal.start);
+    let net = networked(r);
+    let main = main
+        .replace("// @@NETMOD@@", if net { "mod network;" } else { "" })
+        .replace(
+            "// @@HEAP@@",
+            if net {
+                "esp_alloc::heap_allocator!(size: 160 * 1024);"
+            } else {
+                ""
+            },
+        )
+        .replace(
+            "@@NETPARTS@@",
+            if net {
+                "Some(network::Parts { wifi: p.WIFI, rng: esp_hal::rng::Rng::new(), spawner })"
+            } else {
+                "{ let _ = spawner; None }"
+            },
+        );
     let adc = match (r.unit.runtime.as_str(), r.target.family.as_str()) {
         ("esp-idf", _) => render_adc_idf(&r.unit.nets, &hal.adc1),
         (_, "rp2") => render_adc_rp2(&r.unit.nets, &hal.adc1),
         (_, "stm32") => render_adc_stm32(&r.unit.nets, &hal.adc1),
         _ => render_adc(&r.unit.nets, &hal.adc1),
     };
-    let board = b.board.replace("// @@ADC@@", &adc);
+    let board = b.board.replace("// @@ADC@@", &adc).replace(
+        "// @@NETWORK@@",
+        if net {
+            "use crate::network::{EspNetwork, Parts as NetParts};\ntype NetworkImpl = EspNetwork;\nfn make_network(p: Option<NetParts>, region: &[u8]) -> NetworkImpl {\n    match p {\n        Some(p) => EspNetwork::new(p, region),\n        None => EspNetwork::unavailable(),\n    }\n}"
+        } else {
+            "type NetworkImpl = fiducial_board::net::NoNetwork;\ntype NetParts = ();\nfn make_network(_: Option<NetParts>, _: &[u8]) -> NetworkImpl {\n    fiducial_board::net::NoNetwork\n}"
+        },
+    );
     Some((main, board))
 }
 
@@ -519,8 +566,11 @@ pub fn render_runner_extras(r: &Runner) -> Vec<(&'static str, String)> {
         t.config.as_ref().map_or(0, |c| c.flash_base),
         t.image_limit().unwrap_or(0),
     );
+    // The `embassy` network is written only for a unit that has one to run.
+    let net = networked(r);
     b.extras
         .iter()
+        .filter(|(path, _)| net || !(*path == "src/network.rs" && r.unit.runtime == "embassy"))
         .map(|(path, text)| {
             (
                 *path,
@@ -644,7 +694,7 @@ fn render_adc(nets: &[Net], adc1: &[u8]) -> String {
         s.push_str("        match self {\n");
         for (_, g) in &chans {
             s.push_str(&format!(
-                "            Channel::G{g}(p) => adc.read_oneshot(p).await,\n"
+                "            Channel::G{g}(p) => adc.read_oneshot(p).await.unwrap_or(0),\n"
             ));
         }
         s.push_str("        }\n");
@@ -659,10 +709,12 @@ fn render_adc(nets: &[Net], adc1: &[u8]) -> String {
         for (name, g) in &chans {
             // SAFETY: each net names one pin of the board's table, used once.
             s.push_str(&format!(
-                "        // SAFETY: the board's table uses this pin once.\n        Some((\"{name}\", Channel::G{g}(config.enable_pin_with_cal::<_, Cal>(\n            unsafe {{ GPIO{g}::steal() }},\n            Attenuation::_11dB,\n        )))),\n"
+                "        // SAFETY: the board's table uses this pin once.\n        config\n            .enable_pin_with_cal::<_, Cal>(unsafe {{ GPIO{g}::steal() }}, Attenuation::_11dB)\n            .ok()\n            .map(|p| (\"{name}\", Channel::G{g}(p))),\n"
             ));
         }
-        s.push_str("    ];\n    (Some(Adc::new(adc1, config).into_async()), channels)\n}\n");
+        s.push_str(
+            "    ];\n    (Adc::new(adc1, config).ok().map(|a| a.into_async()), channels)\n}\n",
+        );
     }
     s
 }
@@ -1058,6 +1110,56 @@ mod tests {
     }
 
     #[test]
+    fn the_embassy_network_is_built_only_for_a_unit_whose_buses_declare_ways() {
+        let t = lib();
+        let mut u = unit("room", "esp32c6", "xiao", &["a"]);
+        let plain = |u: &Unit| {
+            let r = Runner {
+                unit: u,
+                target: &t["esp32c6"],
+                package: "program-room",
+                features: &[],
+            };
+            (
+                render_runner_manifest(&r),
+                render_runner_main(&r).unwrap(),
+                render_runner_extras(&r),
+            )
+        };
+        // No ways: no radio, no heap, no network file, and the board has none.
+        let (m, (main, board), extras) = plain(&u);
+        assert!(
+            !m.contains("esp-radio") && !m.contains("embassy-net"),
+            "{m}"
+        );
+        assert!(
+            !main.contains("network") && !main.contains("heap_allocator"),
+            "{main}"
+        );
+        assert!(
+            board.contains("type NetworkImpl = fiducial_board::net::NoNetwork;"),
+            "{board}"
+        );
+        assert!(extras.iter().all(|(p, _)| *p != "src/network.rs"));
+        assert!(!main.contains("@@") && !board.contains("@@"));
+        // With ways: the crates, one `esp-rtos` line (with the radio feature), the
+        // heap and the network the board hands out.
+        u.ways = vec!["mdns".into()];
+        let (m, (main, board), extras) = plain(&u);
+        assert!(m.contains("esp-radio") && m.contains("embedded-tls"), "{m}");
+        assert_eq!(m.matches("esp-rtos = ").count(), 1, "{m}");
+        assert!(m.contains("\"esp-radio\", \"esp-alloc\""), "{m}");
+        assert!(
+            main.contains("mod network;") && main.contains("heap_allocator!"),
+            "{main}"
+        );
+        assert!(main.contains("network::Parts { wifi: p.WIFI"), "{main}");
+        assert!(board.contains("type NetworkImpl = EspNetwork;"), "{board}");
+        assert!(extras.iter().any(|(p, _)| *p == "src/network.rs"));
+        assert!(!main.contains("@@") && !board.contains("@@"));
+    }
+
+    #[test]
     fn a_bringup_makes_a_binary_with_the_rows_crates_the_nets_and_the_features() {
         let mut u = unit("room", "esp32c6", "xiao", &["a"]);
         u.nets = vec![
@@ -1074,14 +1176,11 @@ mod tests {
         };
         let m = render_runner_manifest(&r);
         assert!(m.contains("[[bin]]\nname = \"room-esp32c6-xiao\""), "{m}");
-        assert!(m.contains("esp-hal = { version = \"1.2\""), "{m}");
+        assert!(m.contains("esp-hal = { version = \"1.3\""), "{m}");
         assert!(m.contains("sim = [\"program-room/sim\"]"), "{m}");
         let (main, board) = render_runner_main(&r).unwrap();
         assert!(main.contains("program_room::run(board)"), "{main}");
-        assert!(
-            main.contains("esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);"),
-            "{main}"
-        );
+        assert!(main.contains("esp_rtos::start(timg0.timer0);"), "{main}");
         assert!(!main.contains("@@"), "{main}");
         assert!(board.contains("impl Board for EspBoard"));
         let unit_rs = render_unit_source(&r);
@@ -1097,7 +1196,7 @@ mod tests {
             "{unit_rs}"
         );
         assert!(unit_rs.contains("adc_input_max_mv: 3300"), "{unit_rs}");
-        // Xtensa and RISC-V differ in how the runtime starts, and nowhere else.
+        // The runtime starts the same way on both architectures.
         let u3 = unit("room", "esp32s3", "devkit", &["b"]);
         let r3 = Runner {
             unit: &u3,
@@ -1108,7 +1207,7 @@ mod tests {
         assert!(render_runner_main(&r3)
             .unwrap()
             .0
-            .contains("esp_rtos::start(timg0.timer0, p.FROM_CPU_INTR0);"));
+            .contains("esp_rtos::start(timg0.timer0);"));
     }
 
     #[test]

@@ -697,7 +697,7 @@ pub fn render_mosquitto_conf(p: &Plan) -> String {
     s.push_str("persistence true\npersistence_location /mosquitto/data/\nallow_anonymous false\npassword_file /mosquitto/config/passwd\nacl_file /mosquitto/config/acl\n\n");
     s.push_str("listener 8883\n");
     if tls {
-        s.push_str("cafile /mosquitto/certs/ca.crt\ncertfile /mosquitto/certs/server.crt\nkeyfile /mosquitto/certs/server.key\ntls_version tlsv1.2\n");
+        s.push_str("cafile /mosquitto/certs/ca.crt\ncertfile /mosquitto/certs/server.crt\nkeyfile /mosquitto/certs/server.key\n");
     }
     // The `public` way: MQTT over WebSocket, in plain text, because Caddy ends the
     // TLS and proxies `/mqtt` here. Not published on the host.

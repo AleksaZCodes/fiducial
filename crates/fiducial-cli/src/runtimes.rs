@@ -42,7 +42,10 @@ const BRINGUPS: &[(&str, &str, Bringup)] = &[
         Bringup {
             main: include_str!("../runtimes/embassy/esp32/main.rs"),
             board: include_str!("../runtimes/embassy/esp32/board.rs"),
-            extras: &[],
+            extras: &[(
+                "src/network.rs",
+                include_str!("../runtimes/embassy/esp32/network.rs"),
+            )],
         },
     ),
     (

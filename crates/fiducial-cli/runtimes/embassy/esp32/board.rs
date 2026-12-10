@@ -28,6 +28,8 @@ use fiducial_board::{
 
 use crate::unit::{self, Usage};
 
+// @@NETWORK@@
+
 fn net(name: &str, kinds: &[Usage]) -> Option<AnyPin<'static>> {
     let n = unit::NETS.iter().find(|n| n.name == name)?;
     if !kinds.contains(&n.usage) {
@@ -148,10 +150,12 @@ pub struct EspBoard {
     channels: [Option<(&'static str, Channel)>; CHANNELS],
     /// The flash, until the program asks for its storage.
     flash: Option<esp_storage::FlashStorage<'static>>,
+    /// What the network is built from, until the program asks for it.
+    net: Option<NetParts>,
 }
 
 impl EspBoard {
-    pub fn new(flash: FLASH<'static>, adc1: ADC1<'static>) -> Self {
+    pub fn new(flash: FLASH<'static>, adc1: ADC1<'static>, net: Option<NetParts>) -> Self {
         let (adc, channels) = build_adc(adc1);
         if let Ok(mut slot) = ADC.try_lock() {
             slot.0 = adc;
@@ -165,6 +169,7 @@ impl EspBoard {
             reset: reset_reason(),
             channels,
             flash: Some(storage),
+            net,
         }
     }
 }
@@ -227,7 +232,7 @@ impl Board for EspBoard {
     type I2c = Unbuilt;
     type Delay = embassy_time::Delay;
     type Storage = EspStorage;
-    type Network = fiducial_board::net::NoNetwork;
+    type Network = NetworkImpl;
 
     fn input(&mut self, name: &str) -> Result<Self::Input, NotDeclared> {
         let pin = net(name, &[Usage::Contact]).ok_or(NotDeclared(Kind::Input))?;
@@ -273,7 +278,8 @@ impl Board for EspBoard {
     }
 
     fn network(&mut self) -> Self::Network {
-        fiducial_board::net::NoNetwork
+        // Handed out once: a second call gets a network that says it is unavailable.
+        make_network(self.net.take(), &self.region)
     }
     fn now_ms(&self) -> u64 {
         embassy_time::Instant::now().as_millis()

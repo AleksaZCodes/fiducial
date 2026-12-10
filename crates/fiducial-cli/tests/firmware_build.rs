@@ -449,7 +449,8 @@ fn an_esp32_unit_links_a_binary_with_the_boards_nets() {
     let board_rs = std::fs::read_to_string(unit.join("src/board.rs")).unwrap();
     // The analog net is a typed pin on the first ADC, enabled once with calibration.
     assert!(
-        board_rs.contains("Channel::G0(config.enable_pin_with_cal"),
+        board_rs.contains("config\n            .enable_pin_with_cal::<_, Cal>(")
+            && board_rs.contains("Channel::G0(p)"),
         "{board_rs}"
     );
     assert!(
@@ -469,6 +470,47 @@ fn an_esp32_unit_links_a_binary_with_the_boards_nets() {
         ws.join("target/riscv32imac-unknown-none-elf/release/example-esp32c6-seeed-xiao-esp32c6");
     let bytes = std::fs::read(&elf).unwrap_or_else(|_| panic!("no {}", elf.display()));
     assert_eq!(&bytes[..4], b"\x7FELF");
+}
+
+/// A node on a bus with `discovery` carries the radio, the IP stack and TLS; one
+/// with no link does not. Built here for the C6, where the toolchain is a target.
+#[test]
+fn an_esp32_unit_on_a_bus_links_the_radio_and_the_tls_stack() {
+    if !has_target("riscv32imac-unknown-none-elf") {
+        eprintln!("skipped: riscv32imac-unknown-none-elf is not installed");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = product(tmp.path());
+    std::fs::write(
+        root.join("hardware/c6.toml"),
+        "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n\n[[module]]\nid = \"mcu\"\npart = \"seeed-xiao-esp32c6\"\n\n\
+         [[wire]]\nnet = \"valve\"\nuse = \"output\"\nends = [\"mcu.D4\", \"mcu.GND\"]\n\n\
+         [[wire]]\nnet = \"light\"\nuse = \"analog-in\"\nends = [\"mcu.D0\", \"mcu.GND\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("topology.toml"),
+        "[[system]]\nid = \"site\"\nnodes = [\"d\", \"srv\"]\n\n\
+         [[node]]\nid = \"d\"\nkind = \"mcu\"\nfirmware = \"example\"\nhardware = \"hardware/c6.toml\"\ninterfaces = [\"wifi\"]\n\n\
+         [[node]]\nid = \"srv\"\nkind = \"host\"\ntarget = \"aarch64-unknown-linux-gnu\"\napps = [\"server\"]\ninterfaces = [\"eth0\"]\n\n\
+         [[bus]]\nid = \"lan\"\ntype = \"ip\"\nprotocol = \"mqtt\"\ntls = true\nbroker = \"srv\"\n\
+         discovery = [\"address\", \"mdns\", \"last-known\"]\naddress = \"10.42.0.1:8883\"\nconnect = [\"d.wifi\", \"srv.eth0\"]\n",
+    )
+    .unwrap();
+
+    let out = run(&root, &["build", "d"]);
+    let t = text(&out);
+    assert!(out.status.success(), "{t}");
+    let unit = root.join("firmware/.build/rustup-stable/example-esp32c6-seeed-xiao-esp32c6");
+    assert!(unit.join("src/network.rs").exists(), "{t}");
+    let m = std::fs::read_to_string(unit.join("Cargo.toml")).unwrap();
+    assert!(m.contains("esp-radio") && m.contains("embedded-tls"), "{m}");
+    let main = std::fs::read_to_string(unit.join("src/main.rs")).unwrap();
+    assert!(
+        main.contains("mod network;") && main.contains("heap_allocator"),
+        "{main}"
+    );
 }
 
 /// The `esp-idf` runtime builds ESP-IDF itself, which is a download of a gigabyte

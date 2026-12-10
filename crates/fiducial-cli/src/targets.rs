@@ -190,6 +190,11 @@ pub struct Hal {
     /// the unit's buses list needs it (`when_way`), else always.
     #[serde(default)]
     pub components: Vec<Component>,
+    /// Dependencies of the runtime's network, as `Cargo.toml` lines: added only to
+    /// a unit whose buses declare `discovery`, so a unit with no link does not
+    /// carry a radio.
+    #[serde(default)]
+    pub net_deps: Vec<String>,
     /// The runner's build dependencies, as `Cargo.toml` lines (`embuild`, for a
     /// runtime whose build script has to pass on what the C SDK produced).
     #[serde(default)]

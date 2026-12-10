@@ -88,7 +88,7 @@ Nothing was run on a board.
 | F2 ✓ 0.68.0 | The `esp-idf` bring-up for the ESP32 family: GPIO, ADC, storage, identity, reset reason; the derived std runner; C6 linked, S3 in CI | C6 links |
 | F3 ✓ 0.69.0 | The node's network on `esp-idf-svc`: Wi-Fi with several networks, the resolver, MQTT over TLS and over WebSocket, SNTP | C6 links |
 | F4 ✓ 0.70.0 | The server's half: the WebSocket listener and `/mqtt` route, the access point, the unpublished 8883 | derived text; Caddy, Mosquitto and NetworkManager not run |
-| F5 | The same `Network` on `embassy`: `esp-radio`, `embassy-net`, `rust-mqtt`, `embedded-tls` | links |
+| F5 ✓ 0.71.0 | The same `Network` on `embassy`: `esp-radio`, `embassy-net`, `rust-mqtt`, `embedded-tls` | links |
 | F6 | The derived CI workflow from `fid build --matrix` | `fid derive --check` |
 | F7 | A bus declaration for serial and I²C | host tests |
 
@@ -179,3 +179,45 @@ The server's half, derived by `fid derive` for `deploy = "compose"`:
 - **Verified here:** the derived text (tests), the generated script passes
   `sh -n`. **Not verified:** Caddy, Mosquitto, Cloudflare's tunnel and
   NetworkManager were not run, and neither was a node connecting to either.
+
+## Shipped in part F5
+
+The same `Network` on the `embassy` runtime, for the ESP32 family: `esp-radio`
+(Wi-Fi), `embassy-net` (DHCP, TCP, DNS, mDNS), `embedded-tls` (TLS 1.3, the chain
+checked to the provisioned CA) and an MQTT 3.1.1 client that lives in
+`fiducial-board` (`mqtt`, `pem`) and is host-tested once. A unit gets all of it
+only when its buses declare `discovery`: `[hal.embassy] net_deps` in the target
+row is added to such a unit alone, and a unit with no link carries no radio.
+
+- **The embassy ESP stack moved up one generation** (`esp-hal` 1.3, `esp-rtos`
+  0.5, `esp-bootloader-esp-idf` 0.7, `esp-backtrace` 0.21, `esp-println` 0.19,
+  `esp-storage` 0.11), because `esp-radio` needs `esp-hal` 1.3 (its 0.17 and 0.18
+  releases resolve against older `esp-sync` and `esp-hal` than the stack had and
+  fail to build). The only changes the move needed: `esp_rtos::start` takes the
+  timer alone, and the ADC calls return a `Result`. `esp-radio` is a release
+  candidate (`1.0.0-rc.0`); that is the version that pairs with the stack.
+- **MQTT is ours, not a crate's.** `rust-mqtt` 0.6 is MQTT 5 with a large
+  generic surface; the node needs CONNECT with a will and a password, QoS 0
+  publish and subscribe, and what the broker sends back, which is a few hundred
+  lines with host tests (`fiducial_board::mqtt`). It has no timer: the session
+  connects with a keep-alive of 0 and the socket's own TCP keep-alive notices a
+  dead link, because a read is not cancel-safe and a ping timer would need one.
+- **The names.** `embedded-tls` checks the certificate's name; the node
+  connects to the name the way gave (mDNS name, DNS name, or the host of
+  `address`) and the certificate must carry it. A broker whose certificate has no
+  matching name needs it added; the CA is what proves it is the broker.
+- **TLS 1.3 only.** `embedded-tls` speaks nothing older, and the derived
+  Mosquitto had `tls_version tlsv1.2`; that line is gone, so Mosquitto offers 1.2
+  and 1.3. The broker certificate must be ECDSA P-256 (the verifier built in).
+  `rustls-webpki` was not an option: it needs `ring`, which has no bare-metal
+  build.
+- **What this runtime does not do:** the `public` way (WebSocket, public roots;
+  a node that must be reached from the internet runs on `esp-idf`);
+  `last-known` is remembered until the next reset, not across one; the clock is
+  not set, so the certificate's dates are not checked; an mDNS answer's TXT
+  record (product, deployment) is not read. S3 is built by CI only.
+- **Verified here:** the C6 unit with a bus derives and links with the radio,
+  the IP stack, TLS and MQTT; the MQTT client and the PEM decoder pass host tests
+  (a scripted broker, a QoS 1 message, an oversized one, a refused credential).
+  **Not verified:** a connection to anything. The TLS verifier and the Wi-Fi
+  task have only been compiled.
