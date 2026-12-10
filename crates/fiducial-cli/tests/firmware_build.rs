@@ -125,6 +125,43 @@ fn units_are_derived_once_per_board_and_grouped_by_toolchain() {
     );
 }
 
+/// The workflow that builds the firmware is derived from the same groups
+/// `fid build` runs, and `fid derive --check` fails when a node's target moves.
+#[test]
+fn the_firmware_workflow_is_derived_from_the_build_groups() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = product(tmp.path());
+    // The pipeline comes with the topology capability; only it is wanted here.
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("capabilities/topology/pipelines/firmware-ci.toml"),
+        root.join("pipelines/firmware-ci.toml"),
+    )
+    .unwrap();
+    let d = run(&root, &["derive"]);
+    assert!(d.status.success(), "{}", text(&d));
+    let wf = std::fs::read_to_string(root.join(".github/workflows/firmware.yml")).unwrap();
+    assert!(
+        wf.contains("  rustup-stable:\n") && wf.contains("  espup-esp-std-alloc-core:\n"),
+        "{wf}"
+    );
+    assert!(
+        wf.contains("fid build --setup a\n") && wf.contains("fid build --setup c\n"),
+        "{wf}"
+    );
+    assert_eq!(wf.matches("espup install").count(), 1, "{wf}");
+    assert!(!wf.contains("cmake"), "{wf}");
+    let ok = run(&root, &["derive", "--check"]);
+    assert!(ok.status.success(), "{}", text(&ok));
+
+    // Node `c` leaves the Xtensa group: the committed workflow is now stale.
+    let t = std::fs::read_to_string(root.join("topology.toml")).unwrap();
+    let t = t.replacen("hardware/s3.toml", "hardware/pico.toml", 1);
+    std::fs::write(root.join("topology.toml"), t).unwrap();
+    let stale = run(&root, &["derive", "--check"]);
+    assert!(!stale.status.success(), "{}", text(&stale));
+}
+
 #[test]
 fn the_sample_program_compiles_for_a_chip_target() {
     let tmp = tempfile::tempdir().unwrap();

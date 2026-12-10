@@ -1,0 +1,9 @@
+name     = "firmware-ci"
+executor = "fid-firmware-ci"
+outputs  = [".github/workflows/firmware.yml"]
+
+# topology.toml + the target rows → the workflow that builds every unit
+# `fid build --matrix` reports: one job per toolchain group, each installing
+# what its runtimes need on the host (ESP-IDF's CMake and Ninja, the Xtensa
+# toolchain, the `esp-idf` runtime's linker) and then `fid build --setup <node>`.
+# A product with no node running firmware on a board derives nothing.

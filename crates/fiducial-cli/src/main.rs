@@ -16,6 +16,7 @@ mod context;
 mod design;
 mod devices;
 mod firmware;
+mod firmware_ci;
 mod flash;
 mod gate;
 mod guard;

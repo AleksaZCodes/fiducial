@@ -89,7 +89,7 @@ Nothing was run on a board.
 | F3 ✓ 0.69.0 | The node's network on `esp-idf-svc`: Wi-Fi with several networks, the resolver, MQTT over TLS and over WebSocket, SNTP | C6 links |
 | F4 ✓ 0.70.0 | The server's half: the WebSocket listener and `/mqtt` route, the access point, the unpublished 8883 | derived text; Caddy, Mosquitto and NetworkManager not run |
 | F5 ✓ 0.71.0 | The same `Network` on `embassy`: `esp-radio`, `embassy-net`, `rust-mqtt`, `embedded-tls` | links |
-| F6 | The derived CI workflow from `fid build --matrix` | `fid derive --check` |
+| F6 ✓ 0.72.0 | The derived CI workflow from `fid build --matrix` | `fid derive --check` |
 | F7 | A bus declaration for serial and I²C | host tests |
 
 ## Not built
@@ -221,3 +221,29 @@ row is added to such a unit alone, and a unit with no link carries no radio.
   (a scripted broker, a QoS 1 message, an oversized one, a refused credential).
   **Not verified:** a connection to anything. The TLS verifier and the Wi-Fi
   task have only been compiled.
+
+## Shipped in part F6
+
+A product that builds firmware gets `.github/workflows/firmware.yml` from
+`fid derive`, so the machine that builds in CI is described by the same groups
+`fid build` runs. The `topology` capability's `firmware-ci` pipeline (executor
+`fid-firmware-ci`) writes one job per toolchain group. A job installs `fid` at the
+product's pinned version (the release binary, checksum-verified, as the product's
+own CI does), the host tools the group's runtimes need, and then builds each unit
+by the node that runs it with `fid build --setup <node>`, which installs the Rust
+toolchain and targets. The host tools:
+
+- `libudev-dev` always (the flashing crates link it);
+- `cmake`, `ninja-build`, `python3-venv`, `libusb-1.0-0` and `ldproxy` (pinned) for
+  a group with an `esp-idf` unit;
+- `espup` (pinned) and the Xtensa toolchain for a group `fid` installs with `espup`.
+
+The inputs are `topology.toml`, the product's target rows and module library, so a
+node that changes target moves a unit between groups and `fid derive --check`
+fails until the workflow is re-derived. A product with no node running firmware
+on a board derives nothing (a workflow with no jobs is not accepted by GitHub).
+
+- **Verified here:** derived text; a product with an Xtensa and a stable group gets
+  both jobs, a node moved between them makes `--check` fail.
+- **Not verified:** the workflow has not run on GitHub; the `espup install` and
+  `ldproxy` steps are the ones the platform's own CI uses.
