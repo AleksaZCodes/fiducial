@@ -125,6 +125,51 @@ fn units_are_derived_once_per_board_and_grouped_by_toolchain() {
     );
 }
 
+/// A serial or I²C bus of the topology reaches the controller's pins and is
+/// listed with the unit; a chip build says plainly that no runtime drives it yet.
+#[test]
+fn a_topology_bus_is_listed_on_the_pins_its_module_is_wired_to() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = product(tmp.path());
+    std::fs::write(
+        root.join("hardware/c6.toml"),
+        "[board]\nkind = \"modules\"\nmcu = \"mcu\"\n\n[[module]]\nid = \"mcu\"\npart = \"seeed-xiao-esp32c6\"\n\n\
+         [[module]]\nid = \"lux\"\npart = \"rohm-bh1750\"\n\n\
+         [[wire]]\nnet = \"sda\"\nends = [\"mcu.D4\", \"lux.SDA\"]\n\n\
+         [[wire]]\nnet = \"scl\"\nends = [\"mcu.D5\", \"lux.SCL\"]\n",
+    )
+    .unwrap();
+    let t = std::fs::read_to_string(root.join("topology.toml")).unwrap();
+    let t = t.replacen(
+        "id = \"d\"\nkind = \"mcu\"\nruntime = \"embassy\"\nfirmware = \"example\"\nhardware = \"hardware/c6.toml\"\ninterfaces = []",
+        "id = \"d\"\nkind = \"mcu\"\nruntime = \"embassy\"\nfirmware = \"example\"\nhardware = \"hardware/c6.toml\"\ninterfaces = [\"i2c0\"]",
+        1,
+    );
+    std::fs::write(
+        root.join("topology.toml"),
+        format!("{t}\n[[bus]]\nid = \"light\"\ntype = \"i2c\"\nconnect = [\"d.i2c0\"]\n"),
+    )
+    .unwrap();
+    let list = run(&root, &["build", "--list"]);
+    let l = text(&list);
+    assert!(list.status.success(), "{l}");
+    assert!(
+        l.contains("bus light (i2c): i2c-sda on D4, i2c-scl on D5"),
+        "{l}"
+    );
+    let m = run(&root, &["build", "--matrix"]);
+    let j: serde_json::Value = serde_json::from_slice(&m.stdout).unwrap();
+    let unit = j
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|g| g["units"].as_array().unwrap().clone())
+        .find(|u| u["board"] == "seeed-xiao-esp32c6")
+        .unwrap();
+    assert_eq!(unit["buses"][0]["name"], "light");
+    assert_eq!(unit["buses"][0]["pins"][0]["gpio"], 22);
+}
+
 /// The workflow that builds the firmware is derived from the same groups
 /// `fid build` runs, and `fid derive --check` fails when a node's target moves.
 #[test]
