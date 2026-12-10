@@ -166,9 +166,20 @@ deployment = "school-a"   # default: the product name; one value per installatio
   (`public = "main"`); the node connects to `wss://<that host>/mqtt`, MQTT over
   WebSocket through the tunnel, validated against the public roots and the host
   name. A host that is missing, not public or a wildcard fails derive by name.
-  *The WebSocket listener and the `/mqtt` route are not derived yet (node-network
-  spec, part F4): until then this way only provisions the URL.*
+  Derive adds a `protocol websockets` listener on port 9001 to Mosquitto (never
+  published on the host) and a `/mqtt` route to Caddy on that host, to
+  `mosquitto:9001`. With one site the public host must be that site's host; with
+  `[hosts]` it is that host's site. A bus whose ways are only `public` (and
+  `last-known`) publishes no broker port at all.
 - **`last-known`** derives nothing: the node remembers the address that worked.
+
+**The machine as the network.** `[deploy] access_point = "<ssid>"` (optionally
+`access_point_address = "10.42.0.1/24"`, `access_point_interface = "wlan0"`) owes
+`deploy/access-point/install.sh`: a NetworkManager hotspot in `shared` mode (the
+machine's address, DHCP for the nodes, NAT out of its other connection). Run it
+once on the machine as root with `ACCESS_POINT_PASSPHRASE` set; the passphrase is
+never in the file. Give the bus `discovery = ["address", ...]` with the same
+address (`address = "10.42.0.1:8883"`) and provision the nodes with the SSID.
 
 List the outputs a bus owes in the pipeline, as for the broker; derive names any
 that are missing. `fid provision` writes the way list and the names into a node's

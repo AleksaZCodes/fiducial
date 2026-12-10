@@ -857,6 +857,20 @@ pub struct Deploy {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub broker_port: u16,
 
+    /// The Wi-Fi network the machine hosts itself (`deploy = "compose"`): the SSID
+    /// nodes join when the machine is the network. Derives a NetworkManager
+    /// hotspot and the script that installs it. The passphrase is a secret, read
+    /// from `ACCESS_POINT_PASSPHRASE` when the script runs, never written here.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub access_point: String,
+    /// The access point's own address and network, `10.42.0.1/24` unless set. The
+    /// `address` way of a bus names this address.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub access_point_address: String,
+    /// The Wi-Fi interface that hosts it, `wlan0` unless set.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub access_point_interface: String,
+
     /// Which installation this is (`deploy = "compose"`): another school or a
     /// test bench is one value. A DNS label; defaults to the product slug.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -1033,6 +1047,9 @@ impl Deploy {
             && self.https_port == 0
             && self.http_port == 0
             && self.broker_port == 0
+            && self.access_point.is_empty()
+            && self.access_point_address.is_empty()
+            && self.access_point_interface.is_empty()
             && self.deployment.is_empty()
             && self.assets_directory.is_empty()
             && self.assets_binding.is_empty()

@@ -231,6 +231,12 @@ pub fn render_caddyfile(p: &super::Plan, sp: &SpacePlan) -> String {
         }
         s.push_str("    }\n\n    route {\n");
         s.push_str("        @odd path_regexp odd (^|/)\\.\\.?(/|$)|//\n        respond @odd 400\n");
+        if let Some(w) = super::ws_route(p, &site.name) {
+            s.push_str(&format!(
+                "\n        @ws path {}\n        reverse_proxy @ws {w}\n",
+                super::discovery::WS_PATH
+            ));
+        }
         for (i, r) in site.routes.iter().enumerate() {
             s.push_str(&format!(
                 "\n        @r{i} path_regexp r{i} {}\n",
