@@ -382,6 +382,7 @@ impl Board for SimBoard {
     type I2c = SimI2c;
     type Delay = SimDelay;
     type Storage = SimStorage;
+    type Network = fiducial_board::net::NoNetwork;
 
     fn input(&mut self, net: &str) -> Result<SimPin, NotDeclared> {
         self.declared(net, Kind::Input)?;
@@ -428,6 +429,10 @@ impl Board for SimBoard {
         SimStorage {
             world: self.world.clone(),
         }
+    }
+
+    fn network(&mut self) -> Self::Network {
+        fiducial_board::net::NoNetwork
     }
     fn now_ms(&self) -> u64 {
         self.world.0.borrow().now_ms

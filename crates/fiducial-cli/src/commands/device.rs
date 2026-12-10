@@ -231,7 +231,7 @@ pub fn provision(o: ProvisionOptions) -> Result<()> {
 
 /// What a node needs to find its broker by name: the ways, in order, and the
 /// names they use. Derived from the declaration, so nothing is typed twice;
-/// never an address.
+/// an address only when the declaration states one for the `address` way.
 fn discovery_entries(
     cfg: &Config,
     t: &crate::topology::Topology,
@@ -262,6 +262,12 @@ fn discovery_entries(
         }
         if !d.dns.is_empty() {
             v.push((format!("mqtt.{}.dns", d.bus), d.dns.join(",").into_bytes()));
+        }
+        if let Some(a) = &d.address {
+            v.push((format!("mqtt.{}.address", d.bus), a.clone().into_bytes()));
+        }
+        if let Some(u) = &d.public {
+            v.push((format!("mqtt.{}.public", d.bus), u.clone().into_bytes()));
         }
     }
     Ok(v)
@@ -328,6 +334,35 @@ connect = ["c.wifi", "srv.eth0"]
             "[product]\nname = \"noark\"\nversion = \"0.1.0\"\n\n[adapters]\ndeploy = \"compose\"\n",
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_node_is_given_the_address_and_public_targets_a_declaration_states() {
+        let topo = TOPO.replace(
+            "discovery = [\"mdns\", \"last-known\"]",
+            "discovery = [\"address\", \"mdns\", \"public\"]\naddress = \"10.42.0.1:8883\"\npublic = \"main\"",
+        );
+        let t: crate::topology::Topology = toml::from_str(&topo).unwrap();
+        let node = t.node.iter().find(|n| n.id == "c").unwrap();
+        let c: Config = toml::from_str(
+            "[product]\nname = \"noark\"\nversion = \"0.1.0\"\n\n[adapters]\ndeploy = \"compose\"\ntunnel = \"cloudflare\"\n\n[hosts.main]\nname = \"pi.example.org\"\nreach = \"public\"\n\n[apps.web]\nframework = \"astro\"\n\n[apps.web.deploy]\nstatic_dir = \"dist\"\n\n[[mounts]]\nhost = \"main\"\npath = \"/\"\napp = \"web\"\n",
+        )
+        .unwrap();
+        let e = discovery_entries(&c, &t, node).unwrap();
+        let get = |k: &str| {
+            e.iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| String::from_utf8(v.clone()).unwrap())
+        };
+        assert_eq!(
+            get("mqtt.lan.discovery").as_deref(),
+            Some("address,mdns,public")
+        );
+        assert_eq!(get("mqtt.lan.address").as_deref(), Some("10.42.0.1:8883"));
+        assert_eq!(
+            get("mqtt.lan.public").as_deref(),
+            Some("wss://pi.example.org/mqtt")
+        );
     }
 
     #[test]

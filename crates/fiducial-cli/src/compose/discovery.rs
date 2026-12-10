@@ -33,7 +33,14 @@ pub struct Discovery {
     pub mdns: Option<String>,
     /// The names `dns` keeps current: the declared LAN hosts that are not `.local`.
     pub dns: Vec<String>,
+    /// The `address` way's `host:port`, as declared.
+    pub address: Option<String>,
+    /// The `public` way's `wss://` URL, from the public host it names.
+    pub public: Option<String>,
 }
+
+/// The path the broker's WebSocket listener is served on, behind the public host.
+pub const WS_PATH: &str = "/mqtt";
 
 pub const AVAHI_CONF: &str = "deploy/avahi/avahi-daemon.conf";
 pub const AVAHI_SERVICE: &str = "deploy/avahi/mqtt.service";
@@ -117,6 +124,34 @@ pub fn plan(
     } else {
         Vec::new()
     };
+    let public = match (&b.public, b.discovery.iter().any(|d| d == "public")) {
+        (Some(id), true) => {
+            let Some(h) = config.hosts.get(id) else {
+                bail!(
+                    "fid-compose: bus `{}` lists `public` with `public = \"{id}\"`, and [hosts] \
+                     declares no `{id}`. Declare it with reach = \"public\", or name another host.",
+                    b.id
+                );
+            };
+            if h.reach() != Reach::Public {
+                bail!(
+                    "fid-compose: bus `{}` names host `{id}` as its `public` way, and that host's \
+                     reach is not \"public\", so the internet cannot reach it.",
+                    b.id
+                );
+            }
+            if h.name().starts_with("*.") {
+                bail!(
+                    "fid-compose: bus `{}` names host `{id}` as its `public` way, and `{}` is a \
+                     wildcard: a node needs one name to connect to.",
+                    b.id,
+                    h.name()
+                );
+            }
+            Some(format!("wss://{}{WS_PATH}", h.name()))
+        }
+        _ => None,
+    };
     Ok(Some(Discovery {
         bus: b.id.clone(),
         order: b.discovery.clone(),
@@ -125,6 +160,8 @@ pub fn plan(
         broker_port,
         mdns,
         dns,
+        address: b.address.clone(),
+        public,
     }))
 }
 
@@ -237,6 +274,46 @@ done
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn config(hosts: &str) -> Config {
+        toml::from_str(&format!(
+            "[product]\nname = \"noark\"\nversion = \"0.1.0\"\n\n[adapters]\ndeploy = \"compose\"\n{hosts}"
+        ))
+        .unwrap()
+    }
+
+    fn bus(extra: &str) -> Bus {
+        let t: crate::topology::Topology = toml::from_str(&format!(
+            "[[system]]\nid = \"s\"\nnodes = [\"n\"]\n[[node]]\nid = \"n\"\nkind = \"host\"\n\
+             [[bus]]\nid = \"b\"\ntype = \"ip\"\nprotocol = \"mqtt\"\nbroker = \"n\"\nconnect = [\"n.eth0\"]\n{extra}"
+        ))
+        .unwrap();
+        t.bus.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn the_address_and_public_ways_carry_their_targets() {
+        let c = config("\n[hosts.main]\nname = \"pi.example.org\"\nreach = \"public\"\n");
+        let b = bus("discovery = [\"address\", \"public\"]\naddress = \"10.42.0.1:8883\"\npublic = \"main\"\n");
+        let d = plan(&c, Some(&b), &[], 8883).unwrap().unwrap();
+        assert_eq!(d.address.as_deref(), Some("10.42.0.1:8883"));
+        assert_eq!(d.public.as_deref(), Some("wss://pi.example.org/mqtt"));
+    }
+
+    #[test]
+    fn a_public_way_needs_a_public_named_host() {
+        let b = bus("discovery = [\"public\"]\npublic = \"main\"\n");
+        let none = plan(&config(""), Some(&b), &[], 8883)
+            .unwrap_err()
+            .to_string();
+        assert!(none.contains("declares no `main`"), "{none}");
+        let lan = config("\n[hosts.main]\nname = \"pi.local\"\nreach = \"lan\"\n");
+        let e = plan(&lan, Some(&b), &[], 8883).unwrap_err().to_string();
+        assert!(e.contains("not \"public\""), "{e}");
+        let wild = config("\n[hosts.main]\nname = \"*.example.org\"\nreach = \"public\"\n");
+        let e = plan(&wild, Some(&b), &[], 8883).unwrap_err().to_string();
+        assert!(e.contains("wildcard"), "{e}");
+    }
 
     #[test]
     fn labels() {
