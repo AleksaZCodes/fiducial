@@ -13,7 +13,7 @@
 "MISSION.md::thesis.toml" = "a91cd3f4e5f419ce981de01b3959488a34ea95b680f29ada243271351fad28bc"
 "README.md::crates/fiducial-cli/src/adapter.rs#pub static CONTRACTS" = "29d23d1001288a547ad71949938fc104e8f5d5aee9c155b34b1581234a7a624d"
 "README.md::crates/fiducial-cli/src/capability/manifest.rs#pub fn derive" = "626ce6bb446b7f71b2d07499b1f58dd97d307ded4d1ba54faa046808d5b93d81"
-"README.md::crates/fiducial-cli/src/commands/derive.rs#fn run_pipeline_command" = "20d7220bc943d46b175560c24c6631d830902c2f5bd775d934753fe928f695a4"
+"README.md::crates/fiducial-cli/src/commands/derive.rs#fn run_pipeline_command" = "670eb50aeaf39ca918ce1b09c71fec5bb714600454b866cdc2d53ff99b2cadb0"
 "README.md::thesis.toml" = "a91cd3f4e5f419ce981de01b3959488a34ea95b680f29ada243271351fad28bc"
 "docs/paper/README.md::thesis.toml" = "a91cd3f4e5f419ce981de01b3959488a34ea95b680f29ada243271351fad28bc"
 "docs/specs/2026-10-02-making-the-thesis-true.md::thesis.toml" = "a91cd3f4e5f419ce981de01b3959488a34ea95b680f29ada243271351fad28bc"

@@ -55,6 +55,10 @@ firmware's own layout.
 A firmware role added to `topology.toml` fails derive until its outputs are
 listed.
 
+`pipelines/firmware-ci.toml` derives `.github/workflows/firmware.yml` when a node
+runs a firmware program on a board: one job per toolchain group, each installing
+what its runtimes need and running `fid build --setup <node>`. Do not edit it.
+
 ## Hardware built from modules
 
 A node's `hardware` (and each of its `variants`) is a declaration with

@@ -403,6 +403,18 @@ fn executor_inputs(pipeline: &Pipeline, root: &Path) -> Vec<String> {
             v
         }
         "fid-adapters" => cfg(&["adapters"]),
+        "fid-firmware-ci" => {
+            let mut v = expand_inputs(
+                root,
+                &[
+                    format!("{}?", crate::topology::DECLARATION),
+                    format!("{}/*.toml", crate::targets::PRODUCT_TARGETS),
+                    format!("{}/*.toml", crate::modules::PRODUCT_MODULES),
+                ],
+            );
+            v.extend(cfg(&["product.name"]));
+            v
+        }
         "fid-thesis" => {
             let mut v = expand_inputs(root, &[format!("{}?", crate::thesis::THESIS_FILE)]);
             v.extend(cfg(&["product.name"]));
@@ -607,6 +619,11 @@ pub(crate) fn outputs_not_applicable(pipeline: &Pipeline, root: &Path) -> Vec<St
             .collect(),
         // The firmware's pin map waits for a firmware: a board with no MCU
         // declared has nothing to name.
+        // The firmware workflow has jobs only for a product whose nodes run
+        // firmware on a board.
+        "fid-firmware-ci" if crate::firmware_ci::groups(root).is_ok_and(|g| g.is_empty()) => {
+            pipeline.outputs.clone()
+        }
         "fid-hardware" if !hardware_declares_firmware(pipeline, root) => pipeline
             .outputs
             .iter()
@@ -686,6 +703,7 @@ fn not_applicable_reason(pipeline: &Pipeline, output: &str, root: &Path) -> Stri
             "there is no app at that path".to_string()
         }
         "fid-hardware" => "hardware/product.toml declares no `[firmware] mcu`".to_string(),
+        "fid-firmware-ci" => "no node runs a firmware program on a board".to_string(),
         "shell" if pipeline.name == "cms" => {
             "[cms] editor = \"pages\" is hosted and needs no apps/cms workspace".to_string()
         }
@@ -3756,6 +3774,26 @@ fn run_fid_compose(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The firmware workflow: one job per toolchain group. See `crate::firmware_ci`.
+fn run_fid_firmware_ci(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
+    let groups = crate::firmware_ci::groups(working_dir)?;
+    // A workflow with no jobs is not a workflow GitHub accepts.
+    if groups.is_empty() {
+        return Ok(());
+    }
+    for out in &pipeline.outputs {
+        if out != crate::firmware_ci::OUTPUT {
+            bail!(
+                "fid-firmware-ci: unknown output `{out}` (expected {})",
+                crate::firmware_ci::OUTPUT
+            );
+        }
+        let content = crate::firmware_ci::render(&groups, crate::capability::PLATFORM_VERSION);
+        write_output(working_dir, out, &content)?;
+    }
+    Ok(())
+}
+
 fn run_fid_monitoring(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
     use crate::{monitoring as mon, topology as topo};
     let decl = pipeline
@@ -4343,6 +4381,7 @@ fn run_pipeline_command(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
             "fid-security" => return run_fid_security(pipeline, working_dir),
             "fid-address" => return run_fid_address(pipeline, working_dir),
             "fid-compose" => return run_fid_compose(pipeline, working_dir),
+            "fid-firmware-ci" => return run_fid_firmware_ci(pipeline, working_dir),
             "fid-identity" => return run_fid_identity(pipeline, working_dir),
             "fid-adapters" => return run_fid_adapters(pipeline, working_dir),
             "fid-schema" => return run_fid_schema(pipeline, working_dir),
@@ -4357,7 +4396,7 @@ fn run_pipeline_command(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
             other => bail!(
                 "unknown executor `{other}` \
                  (supported: cargo-test, shell, fid-validate, fid-mesh, fid-i18n, fid-brand, \
-                 fid-adapters, fid-deploy, fid-security, fid-compose, fid-identity, fid-schema, fid-legal, fid-analytics, fid-consent, fid-design, \
+                 fid-adapters, fid-deploy, fid-security, fid-compose, fid-firmware-ci, fid-identity, fid-schema, fid-legal, fid-analytics, fid-consent, fid-design, \
                  fid-protocol, fid-topology, fid-monitoring, fid-hardware)"
             ),
         };
