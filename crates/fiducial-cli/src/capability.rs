@@ -1563,6 +1563,37 @@ pub fn check_capability(cap: &Capability) -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// A product installs any set of capabilities, and `migrations/` is one
+    /// directory: two capabilities that ship a migration under the same number
+    /// make `fid derive` fail in every product that has both.
+    #[test]
+    fn no_two_builtin_capabilities_ship_the_same_migration_number() {
+        let mut seen: std::collections::BTreeMap<String, String> = Default::default();
+        for cap in builtins() {
+            for f in &cap.pipelines {
+                for line in f.content.lines() {
+                    let Some(rest) = line.split("migrations/").nth(1) else {
+                        continue;
+                    };
+                    let file = rest.split(['"', '.']).next().unwrap_or_default();
+                    let Some((n, _)) = file.split_once('_') else {
+                        continue;
+                    };
+                    if n.is_empty() || !n.chars().all(|c| c.is_ascii_digit()) {
+                        continue;
+                    }
+                    if let Some(other) = seen.insert(n.to_string(), cap.id.to_string()) {
+                        assert_eq!(
+                            other, cap.id,
+                            "capabilities `{other}` and `{}` both ship migration {n}",
+                            cap.id
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// Every built-in capability conforms to its own rules.
     ///
     /// `fid capability check` runs this against a product's installed set; this

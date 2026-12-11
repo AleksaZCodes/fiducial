@@ -4,7 +4,7 @@ outputs  = [
   "firmware/controller/generated/points.rs",
   "apps/web/src/generated/points.ts",
   "apps/web/src/generated/cards.ts",
-  "migrations/0001_monitoring.sql",
+  "migrations/0003_monitoring.sql",
 ]
 
 # monitoring.toml and topology.toml in; per firmware role a point table, the
