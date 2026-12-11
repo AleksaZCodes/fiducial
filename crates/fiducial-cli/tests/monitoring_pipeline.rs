@@ -83,7 +83,7 @@ fn a_new_point_reaches_firmware_web_and_schema_in_one_derive() {
         cards.contains("{ point: \"co2\", unit: \"ppm\", limits: [\"threshold\"] }"),
         "{cards}"
     );
-    let sql = std::fs::read_to_string(root.join("migrations/0001_monitoring.sql")).unwrap();
+    let sql = std::fs::read_to_string(root.join("migrations/0003_monitoring.sql")).unwrap();
     assert!(sql.contains("CREATE TABLE IF NOT EXISTS reading "), "{sql}");
     ok(&root, &["derive", "--check"]);
 }
@@ -131,8 +131,8 @@ fn outputs(root: &Path, more: &[&str]) {
     edit(
         root,
         "pipelines/monitoring.toml",
-        "  \"migrations/0001_monitoring.sql\",",
-        &format!("  \"migrations/0001_monitoring.sql\",{lines}"),
+        "  \"migrations/0003_monitoring.sql\",",
+        &format!("  \"migrations/0003_monitoring.sql\",{lines}"),
     );
 }
 
