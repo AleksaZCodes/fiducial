@@ -87,6 +87,8 @@ pub struct Plan {
     pub acme: bool,
     /// `[security] hsts_preload`, applied to the HSTS header on a public domain.
     pub preload: bool,
+    /// `[brand] noindex = true`: every site sends `X-Robots-Tag: noindex, nofollow`.
+    pub noindex: bool,
     /// The web app's static export, served by Caddy, and the prefix still
     /// proxied to the server.
     pub static_dir: Option<String>,
@@ -480,6 +482,7 @@ pub fn plan(config: &Config, t: Option<&Topology>) -> Result<Plan> {
         host,
         acme: tls,
         preload: config.security.hsts_preload,
+        noindex: config.brand.noindex,
         static_dir,
         api_prefix,
         services,
@@ -652,6 +655,9 @@ pub fn render_caddyfile(p: &Plan) -> String {
     s.push_str(&format!("{} {{\n{tls}    encode zstd gzip\n", p.host));
     let ws = ws_route(p, &p.host);
     if p.static_dir.is_none() {
+        if p.noindex {
+            s.push_str("    header X-Robots-Tag \"noindex, nofollow\"\n");
+        }
         if let Some(w) = &ws {
             s.push_str(&format!(
                 "    handle {} {{\n        reverse_proxy {w}\n    }}\n",
@@ -673,6 +679,9 @@ pub fn render_caddyfile(p: &Plan) -> String {
             continue;
         }
         s.push_str(&format!("        {k} \"{v}\"\n"));
+    }
+    if p.noindex {
+        s.push_str("        X-Robots-Tag \"noindex, nofollow\"\n");
     }
     s.push_str("    }\n\n");
     if let Some(w) = &ws {
@@ -986,6 +995,24 @@ depends_on = ["db"]
         with_preload.security.hsts_preload = true;
         let caddy = render_caddyfile(&plan(&with_preload, None).unwrap());
         assert!(caddy.contains("includeSubDomains; preload"), "{caddy}");
+    }
+
+    #[test]
+    fn a_site_that_is_not_indexable_sends_noindex_on_every_path() {
+        for extra in ["", "static_dir = \"apps/web/out\"\n"] {
+            let mut cfg: Config = toml::from_str(&format!(
+                "[product]\nname = \"site\"\nversion = \"0.1.0\"\n\n[adapters]\ndeploy = \"compose\"\n\n[deploy]\nhost = \"example.org\"\ntls = \"acme\"\n{extra}"
+            ))
+            .unwrap();
+            let caddy = render_caddyfile(&plan(&cfg, None).unwrap());
+            assert!(!caddy.contains("X-Robots-Tag"), "{caddy}");
+            cfg.brand.noindex = true;
+            let caddy = render_caddyfile(&plan(&cfg, None).unwrap());
+            assert!(
+                caddy.contains("X-Robots-Tag \"noindex, nofollow\""),
+                "{caddy}"
+            );
+        }
     }
 
     #[test]

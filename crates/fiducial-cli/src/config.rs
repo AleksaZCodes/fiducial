@@ -1380,6 +1380,16 @@ pub struct Brand {
     /// struct (MISSION.md 4: everything explicit, in git).
     #[serde(default)]
     pub platform_credit: bool,
+    /// `true` keeps search engines out. Default false (indexable).
+    ///
+    /// For a product that is not public: `robots.txt` disallows everything and
+    /// names no sitemap, the sitemap is not derived, the derived Caddy sites send
+    /// `X-Robots-Tag: noindex, nofollow`, and `brand.ts` exports
+    /// `indexable = false` for the app's own metadata. A robots file alone is a
+    /// request a crawler may ignore, and it does not stop a page it is linked to
+    /// from being listed; the header does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub noindex: bool,
 }
 
 fn default_primary_color() -> String {
@@ -1682,6 +1692,7 @@ mod brand_tests {
             short_name: None,
             favicon: None,
             platform_credit: false,
+            noindex: false,
         }
     }
 

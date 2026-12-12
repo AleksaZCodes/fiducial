@@ -576,12 +576,18 @@ pub(crate) fn outputs_not_applicable(pipeline: &Pipeline, root: &Path) -> Vec<St
         // `seo` knows the routes, so it owns the sitemap; brand's one-line
         // sitemap is for a product without it. Both writing one was a race
         // a fresh product with every capability lost on its first derive.
-        "fid-brand" if root.join("pipelines/seo.toml").exists() => pipeline
-            .outputs
-            .iter()
-            .filter(|o| o.ends_with("sitemap.xml"))
-            .cloned()
-            .collect(),
+        "fid-brand"
+            if root.join("pipelines/seo.toml").exists()
+                || crate::config::Config::load(&root.join(crate::config::CONFIG_FILE))
+                    .is_ok_and(|c| c.brand.noindex) =>
+        {
+            pipeline
+                .outputs
+                .iter()
+                .filter(|o| o.ends_with("sitemap.xml"))
+                .cloned()
+                .collect()
+        }
         // The design capability is installed in every new product, because the
         // alternative to having a design system is having the default one. But
         // its output is a stylesheet, and a firmware-only product has nowhere
@@ -1513,7 +1519,7 @@ fn run_fid_brand(pipeline: &Pipeline, working_dir: &Path) -> Result<()> {
             .ok_or_else(|| anyhow::anyhow!("fid-brand: output `{out}` has no file name"))?;
 
         let content = match name {
-            "robots.txt" => crate::brand::render_robots(&brand.domain),
+            "robots.txt" => crate::brand::render_robots(&brand.domain, !brand.noindex),
             "sitemap.xml" => crate::brand::render_sitemap(&brand.domain),
             "site.webmanifest" => crate::brand::render_manifest(
                 &brand.trading_name,

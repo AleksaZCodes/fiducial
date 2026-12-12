@@ -76,8 +76,12 @@ pub fn render_manifest(
     )
 }
 
-/// `robots.txt` allowing everything and pointing at the sitemap.
-pub fn render_robots(domain: &str) -> String {
+/// `robots.txt` allowing everything and pointing at the sitemap, or, for a site
+/// that is not to be indexed, disallowing everything and naming no sitemap.
+pub fn render_robots(domain: &str, indexable: bool) -> String {
+    if !indexable {
+        return "User-agent: *\nDisallow: /\n".to_string();
+    }
     format!("User-agent: *\nAllow: /\n\nSitemap: https://{domain}/sitemap.xml\n")
 }
 
@@ -162,6 +166,10 @@ pub fn render_brand_ts(brand: &crate::config::Brand) -> String {
         " */".to_string(),
         format!("export const platformCredit = {platform_credit} as const"),
         String::new(),
+        "/** Declared by `[brand] indexable`; a layout turns it into `robots` metadata. */"
+            .to_string(),
+        format!("export const indexable = {} as const", !brand.noindex),
+        String::new(),
         "/** The canonical origin, scheme included. */".to_string(),
         "export const siteUrl = `https://${domain}` as const".to_string(),
         String::new(),
@@ -244,8 +252,14 @@ mod tests {
 
     #[test]
     fn robots_points_at_the_declared_domains_sitemap() {
-        let robots = render_robots("example.com");
+        let robots = render_robots("example.com", true);
         assert!(robots.contains("Sitemap: https://example.com/sitemap.xml"));
+    }
+
+    #[test]
+    fn a_site_that_is_not_indexable_disallows_everything_and_names_no_sitemap() {
+        let robots = render_robots("example.com", false);
+        assert!(robots.contains("Disallow: /") && !robots.contains("Sitemap"));
     }
 
     #[test]

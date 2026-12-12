@@ -1168,6 +1168,7 @@ mod tests {
             short_name: None,
             favicon: None,
             platform_credit: false,
+            noindex: false,
         }
     }
 
