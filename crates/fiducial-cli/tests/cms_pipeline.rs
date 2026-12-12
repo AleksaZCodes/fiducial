@@ -163,8 +163,8 @@ fn the_editor_covers_interface_text_and_settings() {
     assert!(config.contains("\"messages/en\""), "{config}");
     assert!(config.contains("\"messages/sr\""), "{config}");
     assert!(config.contains("\"settings\""), "{config}");
-    assert!(config.contains("survey_url: fields.text"), "{config}");
-    assert!(config.contains("maker: fields.text"), "{config}");
+    assert!(config.contains("survey_url: kept(fields.text("), "{config}");
+    assert!(config.contains("maker: kept(fields.text("), "{config}");
 
     // The same file, typed, from the generated content module.
     let module = std::fs::read_to_string(root.join("apps/web/src/generated/content.ts")).unwrap();
@@ -564,4 +564,48 @@ fn pages_cms_needs_no_workspace_and_the_folder_stays_deleted() {
     let out = run(&root, &["derive"]);
     assert!(out.status.success(), "{}", text(&out));
     assert!(root.join("apps/cms/keystatic.config.ts").exists());
+}
+
+/// A save must not break the next derive: Keystatic omits an empty value, and
+/// the content layer requires every field, so text is written empty.
+#[test]
+fn the_library_picture_field_keeps_values_and_empty_fields() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = cms_product(tmp.path());
+    let content = root.join("content.toml");
+    let mut toml = std::fs::read_to_string(&content).unwrap();
+    toml.push_str(
+        "\n[collections.shots]\nkind = \"collection\"\nschema = { title = \"string\", cover = \"media\" }\nbody = \"rich\"\nbody_required = false\nroute = \"\"\n",
+    );
+    std::fs::write(&content, toml).unwrap();
+    for locale in ["en", "sr"] {
+        let dir = root.join("content/shots").join(locale);
+        std::fs::create_dir_all(&dir).unwrap();
+        // No body: allowed, because the collection says so.
+        // `>-` is how Keystatic writes a long value.
+        std::fs::write(
+            dir.join("a.md"),
+            "---\ntitle: >-\n  A folded\n  title, it's long\ncover: \"\"\n---\n",
+        )
+        .unwrap();
+    }
+    let config_path = root.join("fiducial.toml");
+    let config = std::fs::read_to_string(&config_path).unwrap().replace(
+        "[cms]\n",
+        "[cms]\nmedia_field = \"library\"\npublic_base = \"/images\"\n",
+    );
+    std::fs::write(&config_path, config).unwrap();
+
+    let out = run(&root, &["derive"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let config = std::fs::read_to_string(root.join("apps/cms/keystatic.config.ts")).unwrap();
+    assert!(config.contains("picture({"), "{config}");
+    assert!(config.contains("publicBase: \"/images\""), "{config}");
+    assert!(config.contains("kept(fields.text("), "{config}");
+    let content = std::fs::read_to_string(root.join("src/generated/content.ts"))
+        .or_else(|_| std::fs::read_to_string(root.join("apps/web/src/generated/content.ts")))
+        .unwrap();
+    assert!(content.contains("A folded title, it's long"), "{content}");
+    assert!(root.join("apps/cms/src/media/picture.tsx").is_file());
+    assert!(root.join("apps/cms/src/app/api/media/route.ts").is_file());
 }

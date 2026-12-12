@@ -22,7 +22,8 @@ requires_capabilities = ["content", "i18n"]
 # the GitHub API instead of writing a working tree, so a deployed editor can be
 # used by people with no checkout. Pages CMS can store only those, so its image picker also needs `media_input`,
 # the repository directory it commits uploads to. Without both, a picture is a
-# text field there.
+# text field there. `media_field = "library"` gives Keystatic an upload-and-focus
+# field that keeps stored values as they are (the `cms` skill).
 [[declarations.config]]
 block = "cms"
 seed = { editor = "keystatic", media_dir = "media" }

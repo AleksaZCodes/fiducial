@@ -51,10 +51,17 @@ const publicPath = (prefix) => `${publicBase}${publicBase ? "/" : ""}${prefix}/`
 // product whose values carry more than a key (`/images/x.webp?focus=30,40`)
 // needs this: the picker re-homes an image under the entry's folder on save
 // and keeps no query, so every saved entry would lose what the value said.
+// `library`: upload, browse and set a focus point, with the value kept as it is
+// (`apps/cms/src/media/`). Tina and Pages CMS show it as their own field.
 const mediaField = cms.media_field ?? "picker";
-if (!["picker", "text"].includes(mediaField)) {
-  throw new Error(`[cms] media_field = "${mediaField}" is not one of: picker, text`);
+if (!["picker", "text", "library"].includes(mediaField)) {
+  throw new Error(`[cms] media_field = "${mediaField}" is not one of: picker, text, library`);
 }
+// `[cms.images]`: "collection.field" (or "collection.list.field", or `default`) →
+// `{ aspect = "16:9", width = 1600 }`, the frame the library field previews and
+// the width it scales an upload down to.
+const images = cms.images ?? {};
+const imageSpec = (key) => images[key] ?? images.default ?? {};
 // Pages CMS commits an upload into a repository directory and stores the PUBLIC
 // path it is served at. It can therefore hold `/images/x.png`, never a bare key
 // like `site/x.png`: its write path always prefixes `/`. So an image field is
@@ -130,6 +137,7 @@ function modelField(coll, spec, f, t) {
         label: label(k),
         type: TYPE[kt] ?? "text",
         prefix: spec.media ?? coll,
+        image: imageSpec(`${key}.${k}`),
         hint: hints[`${key}.${k}`],
       })),
     };
@@ -149,7 +157,7 @@ function modelField(coll, spec, f, t) {
       options: selects[key].map(String),
     };
   }
-  return { ...base, type: TYPE[t] ?? "text", prefix: spec.media ?? coll };
+  return { ...base, type: TYPE[t] ?? "text", prefix: spec.media ?? coll, image: imageSpec(key) };
 }
 
 const bodyField = { name: "body", label: "Body", type: "body" };
@@ -362,6 +370,10 @@ function print(value, depth = 0) {
 }
 
 const described = (f) => ({ label: f.label, description: f.hint });
+// Keystatic leaves an empty value out of the file, and the content layer requires
+// every declared field, so one save of an entry with an optional text field left
+// empty would fail the next derive. `kept` writes it empty instead.
+const kept = (field) => call("kept", field);
 
 // ── Emit: Keystatic ──────────────────────────────────────────────────────────
 // Keystatic rejects `..` in a path and resolves the rest against the directory
@@ -375,14 +387,16 @@ const described = (f) => ({ label: f.label, description: f.hint });
 function ksField(f, e) {
   switch (f.type) {
     case "long":
-      return call("fields.text", { ...described(f), multiline: true });
+      return kept(call("fields.text", { ...described(f), multiline: true }));
     case "date":
       return call("fields.date", described(f));
     case "partial":
-      return call("fields.text", {
-        label: f.label,
-        description: f.hint ?? "YYYY, YYYY-MM or YYYY-MM-DD",
-      });
+      return kept(
+        call("fields.text", {
+          label: f.label,
+          description: f.hint ?? "YYYY, YYYY-MM or YYYY-MM-DD",
+        }),
+      );
     case "number":
       return call("fields.number", described(f));
     case "bool":
@@ -396,16 +410,29 @@ function ksField(f, e) {
     // prefix, so what the picker stores is exactly a media key.
     case "media":
       if (mediaField === "text") {
-        return call("fields.text", {
-          label: f.label,
-          description: f.hint ?? `Path or key under ${publicPath(f.prefix)}`,
+        return kept(
+          call("fields.text", {
+            label: f.label,
+            description: f.hint ?? `Path or key under ${publicPath(f.prefix)}`,
+          }),
+        );
+      }
+      if (mediaField === "library") {
+        return call("picture", {
+          ...described(f),
+          publicBase: publicBase.replace(/\/$/, ""),
+          folder: f.prefix,
+          aspect: f.image?.aspect,
+          maxWidth: f.image?.width,
         });
       }
-      return call("fields.image", {
-        ...described(f),
-        directory: `${mediaDir}/${f.prefix}`,
-        publicPath: publicPath(f.prefix),
-      });
+      return kept(
+        call("fields.image", {
+          ...described(f),
+          directory: `${mediaDir}/${f.prefix}`,
+          publicPath: publicPath(f.prefix),
+        }),
+      );
     case "select":
       return call("fields.select", {
         ...described(f),
@@ -424,7 +451,7 @@ function ksField(f, e) {
             label: f.label,
             itemLabel: code('(p) => p.value ?? ""'),
           })
-        : call("fields.relationship", { ...described(f), collection });
+        : kept(call("fields.relationship", { ...described(f), collection }));
     }
     case "objects": {
       // A record is listed by its first text field: a picture's key is no name.
@@ -450,7 +477,7 @@ function ksField(f, e) {
         },
       });
     default:
-      return call("fields.text", described(f));
+      return kept(call("fields.text", described(f)));
   }
 }
 
@@ -508,6 +535,19 @@ const keystatic = `// Generated by \`fid derive\` (pipeline: cms) from content.t
 // plain \`.md\` with YAML frontmatter: the same files Tina edits, so switching
 // \`[cms] editor\` never means converting content.
 import { collection, config, fields, singleton } from "@keystatic/core";
+${mediaField === "library" ? 'import { picture } from "./src/media/picture";\n' : ""}
+/** Where uploads land, read by \`src/app/api/media\`. */
+export const media = ${print({ dir: mediaDir })};
+
+// Keystatic leaves an empty value out of the file; the content layer requires
+// every declared field, so it is written empty.
+const kept = <F extends { serialize: (...args: never[]) => { value: unknown } }>(field: F): F => ({
+  ...field,
+  serialize: (...args: never[]) => {
+    const out = field.serialize(...args);
+    return { ...out, value: out.value ?? "" };
+  },
+});
 
 export default config(${print({
   storage: storage === "github" ? { kind: "github", repo: repoSlug } : { kind: "local" },
@@ -770,6 +810,8 @@ const pkg = {
           next: "^16.0.0",
           react: "^19.0.0",
           "react-dom": "^19.0.0",
+          // The upload route resizes with it, and is type-checked either way.
+          sharp: "^0.35.0",
         },
   devDependencies: {
     "@types/node": "^22.0.0",
