@@ -113,6 +113,11 @@ so read what you write here once.
 `example.com/`: every page that links to the site adds the scheme itself, so
 a URL here becomes `https://https://…`. Derive refuses anything else.
 
+`noindex = true` keeps search engines out of a product that is not public:
+`robots.txt` disallows everything and names no sitemap, `sitemap.xml` is not
+derived, the derived Caddy sites send `X-Robots-Tag: noindex, nofollow`, and
+`brand.ts` exports `indexable = false` for the app's `robots` metadata.
+
 `primary_color` and `background_color` are `#RRGGBB` hex. They are the only
 two colours a favicon and a web manifest need; a full palette is
 `@fiducial/tokens`, which this declaration is the first step toward feeding.

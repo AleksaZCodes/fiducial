@@ -229,6 +229,9 @@ pub fn render_caddyfile(p: &super::Plan, sp: &SpacePlan) -> String {
             }
             s.push_str(&format!("        {k} \"{v}\"\n"));
         }
+        if p.noindex {
+            s.push_str("        X-Robots-Tag \"noindex, nofollow\"\n");
+        }
         s.push_str("    }\n\n    route {\n");
         s.push_str("        @odd path_regexp odd (^|/)\\.\\.?(/|$)|//\n        respond @odd 400\n");
         if let Some(w) = super::ws_route(p, &site.name) {

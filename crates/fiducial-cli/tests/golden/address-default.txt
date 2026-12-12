@@ -1,4 +1,4 @@
-site .agents/skills/fiducial-brand/SKILL.md 185ccc84642e4125730da8dc5a20f05e9c4b46d3727ba1e81fc57e148ac9618e
+site .agents/skills/fiducial-brand/SKILL.md d37eab5d1ef7a2320bb081a86733b541df68a08b26b85c56098490afe17e9c6e
 site .agents/skills/fiducial-cms/SKILL.md c7748f4888db0d3f1dd8e2cb6b65ed97188a862bfa6a6d076e3747c0f5ee020c
 site .agents/skills/fiducial-content/SKILL.md 5cf378d5de6109174bd22e54dcea6776e0b8f3e300022c83ee51d27aaf0428d5
 site .agents/skills/fiducial-deploy/SKILL.md 372cdc709b6332ab70329f3607f58f36103b8cbfe522295412bf3fd1b420c249
@@ -11,7 +11,7 @@ site .agents/skills/fiducial-web-next/SKILL.md cf59f3081c98d89016f8d53d9be69c2b9
 site .claude/agents/fiducial-design.md 4ddb59e492f82b4163144c0758a84348dc7eb609c27520e8c4a1e225737a3b8e
 site .claude/agents/fiducial-review.md c6f8cecc8a2beb9bb4046d851a92f797ab9933229936df52aa7ad27f4eb35a1d
 site .claude/settings.json e9a3b4feb687d25017a247ec5efcd8e476b9ac36043cf21b27276a662889cad6
-site .claude/skills/fiducial-brand/SKILL.md 185ccc84642e4125730da8dc5a20f05e9c4b46d3727ba1e81fc57e148ac9618e
+site .claude/skills/fiducial-brand/SKILL.md d37eab5d1ef7a2320bb081a86733b541df68a08b26b85c56098490afe17e9c6e
 site .claude/skills/fiducial-cms/SKILL.md c7748f4888db0d3f1dd8e2cb6b65ed97188a862bfa6a6d076e3747c0f5ee020c
 site .claude/skills/fiducial-content/SKILL.md 5cf378d5de6109174bd22e54dcea6776e0b8f3e300022c83ee51d27aaf0428d5
 site .claude/skills/fiducial-deploy/SKILL.md 372cdc709b6332ab70329f3607f58f36103b8cbfe522295412bf3fd1b420c249
@@ -75,7 +75,7 @@ site apps/web/src/components/ui/button.tsx 510ec4e19a500174f25782c4153081f94ab22
 site apps/web/src/components/ui/card.tsx 93e031bfad7d77b5dce6c20c23ef9d7c35e7124b0c209379faad74a9f8d15d9f
 site apps/web/src/components/ui/doodle-arrows.tsx d2128bc0d439d7ab6d792189ceca88598bdaa58ed19f72360d7885fe044ed17f
 site apps/web/src/components/ui/dropdown-menu.tsx 6e967c8658084e0634bc3812b0fcb4ced4c429861d0b2458cdedb042e75f7e9d
-site apps/web/src/generated/brand.ts 7ab019da6f55616b04ba49d545fc3b381fd56e3b715845815e022354ecee671b
+site apps/web/src/generated/brand.ts ee27bc2099c11b14784802c56a5134996f7277ca95e7ceca494ffe048a3474cc
 site apps/web/src/generated/content.ts bbc88a8b1d922acff0687b197c6998610ad829ae7f2eb66a06d726ea69f0fa56
 site apps/web/src/generated/flags.ts 968e65f6be657c0482b6497d3f5f7a612827add6022fd777d99b8bd75d7f44c2
 site apps/web/src/generated/fonts.ts 94566fde17588db039b4f198b93bfdfebd8ef40c14dadae269f81df1e61ac2bf
@@ -136,7 +136,7 @@ site scripts/render-brand.mjs 4ce5aa31c1032e68d605edf3068c1c505ae7e9e29ccfe9a549
 site scripts/render-og.mjs 7aab88e6b1152bb9c76fd7c3719f145d92677281f0e9e7bd307310e349e992d7
 site scripts/toml-lite.mjs 73f080b11ab476519e51b9bb46abcd193a9318d80f670710e60ddb7c4fa9fc63
 site thesis.toml a22899b2703113785f6f8f75ee246903c6410ef3dc36058015afcb3f7599a7d9
-site-docs .agents/skills/fiducial-brand/SKILL.md 185ccc84642e4125730da8dc5a20f05e9c4b46d3727ba1e81fc57e148ac9618e
+site-docs .agents/skills/fiducial-brand/SKILL.md d37eab5d1ef7a2320bb081a86733b541df68a08b26b85c56098490afe17e9c6e
 site-docs .agents/skills/fiducial-cms/SKILL.md c7748f4888db0d3f1dd8e2cb6b65ed97188a862bfa6a6d076e3747c0f5ee020c
 site-docs .agents/skills/fiducial-content/SKILL.md 5cf378d5de6109174bd22e54dcea6776e0b8f3e300022c83ee51d27aaf0428d5
 site-docs .agents/skills/fiducial-deploy/SKILL.md 372cdc709b6332ab70329f3607f58f36103b8cbfe522295412bf3fd1b420c249
@@ -149,7 +149,7 @@ site-docs .agents/skills/fiducial-web-next/SKILL.md accfb494c12c8b74901d36ad1e1d
 site-docs .claude/agents/fiducial-design.md a7336a63b19e7896dad6086edcb22b828cca87e33f23852009575e537bbd585a
 site-docs .claude/agents/fiducial-review.md cfc334ff7286328c4e9b7f6df25d45e76b69cf9987cf71f39bb23be73d65b0be
 site-docs .claude/settings.json e9a3b4feb687d25017a247ec5efcd8e476b9ac36043cf21b27276a662889cad6
-site-docs .claude/skills/fiducial-brand/SKILL.md 185ccc84642e4125730da8dc5a20f05e9c4b46d3727ba1e81fc57e148ac9618e
+site-docs .claude/skills/fiducial-brand/SKILL.md d37eab5d1ef7a2320bb081a86733b541df68a08b26b85c56098490afe17e9c6e
 site-docs .claude/skills/fiducial-cms/SKILL.md c7748f4888db0d3f1dd8e2cb6b65ed97188a862bfa6a6d076e3747c0f5ee020c
 site-docs .claude/skills/fiducial-content/SKILL.md 5cf378d5de6109174bd22e54dcea6776e0b8f3e300022c83ee51d27aaf0428d5
 site-docs .claude/skills/fiducial-deploy/SKILL.md 372cdc709b6332ab70329f3607f58f36103b8cbfe522295412bf3fd1b420c249
@@ -191,7 +191,7 @@ site-docs apps/docs/public/sitemap.xml aaecb71ba0bd82995db39baaa3e0d51339864924a
 site-docs apps/docs/src/components/EntryCards.astro f0f4e2ef3a0d1db6c2e5b033bcfb469efbc738de1126ac90ef2cd8a03e40af90
 site-docs apps/docs/src/components/LocalePicker.astro 7b6e2492116c64a060eb3e3acdb3e205ae445430dfadd3d73f2a0a148b6acf4a
 site-docs apps/docs/src/components/MobileMenu.astro d66dcdea3e2e8c016348150a3748dc5284519c75134b6123315cb64b565fede2
-site-docs apps/docs/src/generated/brand.ts 7ab019da6f55616b04ba49d545fc3b381fd56e3b715845815e022354ecee671b
+site-docs apps/docs/src/generated/brand.ts ee27bc2099c11b14784802c56a5134996f7277ca95e7ceca494ffe048a3474cc
 site-docs apps/docs/src/generated/content.ts bbc88a8b1d922acff0687b197c6998610ad829ae7f2eb66a06d726ea69f0fa56
 site-docs apps/docs/src/generated/flags.ts 968e65f6be657c0482b6497d3f5f7a612827add6022fd777d99b8bd75d7f44c2
 site-docs apps/docs/src/generated/fonts.ts 94566fde17588db039b4f198b93bfdfebd8ef40c14dadae269f81df1e61ac2bf
@@ -236,7 +236,7 @@ site-docs apps/web/src/components/ui/button.tsx 510ec4e19a500174f25782c4153081f9
 site-docs apps/web/src/components/ui/card.tsx 93e031bfad7d77b5dce6c20c23ef9d7c35e7124b0c209379faad74a9f8d15d9f
 site-docs apps/web/src/components/ui/doodle-arrows.tsx d2128bc0d439d7ab6d792189ceca88598bdaa58ed19f72360d7885fe044ed17f
 site-docs apps/web/src/components/ui/dropdown-menu.tsx 6e967c8658084e0634bc3812b0fcb4ced4c429861d0b2458cdedb042e75f7e9d
-site-docs apps/web/src/generated/brand.ts 7ab019da6f55616b04ba49d545fc3b381fd56e3b715845815e022354ecee671b
+site-docs apps/web/src/generated/brand.ts ee27bc2099c11b14784802c56a5134996f7277ca95e7ceca494ffe048a3474cc
 site-docs apps/web/src/generated/content.ts bbc88a8b1d922acff0687b197c6998610ad829ae7f2eb66a06d726ea69f0fa56
 site-docs apps/web/src/generated/flags.ts 968e65f6be657c0482b6497d3f5f7a612827add6022fd777d99b8bd75d7f44c2
 site-docs apps/web/src/generated/fonts.ts 94566fde17588db039b4f198b93bfdfebd8ef40c14dadae269f81df1e61ac2bf
