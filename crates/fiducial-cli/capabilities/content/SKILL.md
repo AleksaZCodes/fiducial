@@ -60,10 +60,13 @@ route  = "/blog/{slug}"
 - **Locales carrying different entries.** A collection with a post in one
   language and not the other is not translated; it is two collections, and the
   gap is invisible from whichever page you are on.
+- **A schema field the entry does not carry.** An optional one is written empty
+  (`href: ""`); the editor does that for its text, picture and relation fields.
 - **A frontmatter field not in the schema.** Almost always a typo, and a typo
   that silently disappears is how a paragraph goes missing with nobody able to
   find it.
-- **A body where `body = "none"`, or none where `body = "rich"`.**
+- **A body where `body = "none"`, or none where `body = "rich"`.** A collection
+  whose entries may go without one says `body_required = false`.
 - **A language-free fact that differs between locales.** A `date`,
   `partial-date`, `number` or `boolean` is one fact, so every locale's copy
   must match. Editors keep each language in its own file, which makes changing

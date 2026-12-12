@@ -177,6 +177,31 @@ through the picker. Use it when a value carries more than a key (a focus point
 as `?focus=30,40`, a URL): the picker re-homes an image under the entry's own
 folder when it saves and keeps no query, so it would rewrite every such value.
 
+### `media_field`: what a picture field is
+
+| `media_field` | Keystatic shows | Stored value | Use it when |
+|---|---|---|---|
+| `picker` (default) | its own image field | rewritten to the entry's folder on save | a new product with no paths of its own |
+| `library` | upload, browse, focus point | kept exactly | values are paths you chose, or carry `?focus=x,y` |
+| `text` | a text field | kept exactly | pictures are managed outside the editor |
+
+`library` is this platform's own field (`apps/cms/src/media/`). An upload is
+turned upright, scaled down to the field's `width` (2400 without one) and saved
+as WebP in the collection's media folder; SVG, GIF and video are stored as they
+are. Nothing is cropped: clicking the picture writes a focus point into the
+value, and the preview shows it in the field's `aspect`. Both come from
+`[cms.images]`:
+
+```toml
+[cms.images]
+default = { aspect = "16:9", width = 2400 }
+"site.portrait" = { aspect = "5:6", width = 1600 }
+```
+
+Its upload route (`app/api/media`) exists only in `next dev` and answers only on
+`localhost`. It covers frontmatter pictures: an image dropped into a body is
+still Keystatic's, stored as it arrives. Tina and Pages CMS have no such field.
+
 A collection declares its key prefix in `content.toml`:
 
 ```toml
@@ -190,8 +215,8 @@ media = "site/blog"    # defaults to the collection's own name
 as `settings.toml.bak`, since JSON cannot hold its comments) and removes
 `tools/cms/`'s editor files. Delete the derived `tools/cms/config.yml` by hand,
 add `editor = "keystatic"` to `[cms]` if you like it stated, and run
-`pnpm install`. Decap-only keys (`media_prefix`, `[cms.images]` crops) are
-ignored.
+`pnpm install`. Decap's `media_prefix` is ignored; `[cms.images]` is read by
+`media_field = "library"`, which does not crop.
 
 ## Hosted Keystatic (GitHub storage)
 

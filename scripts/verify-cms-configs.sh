@@ -112,6 +112,17 @@ JSON
 typecheck() { cp apps/cms/keystatic.config.ts "$ks/keystatic.config.ts"; (cd "$ks" && npx tsc -p .); }
 typecheck
 grep -q 'kind: "local"' apps/cms/keystatic.config.ts || { echo "local storage expected" >&2; exit 1; }
+
+echo "· Keystatic: the library picture field and its upload route type-check"
+sed -i 's|^media_dir = "media"$|media_dir = "media"\nmedia_field = "library"|' fiducial.toml
+"$fid" derive >/dev/null
+grep -q 'picture({' apps/cms/keystatic.config.ts || { echo "no library picture field" >&2; exit 1; }
+(cd "$ks" && npm install --silent sharp@0.35 >/dev/null)
+cp -r apps/cms/src "$ks/src"
+cp apps/cms/keystatic.config.ts "$ks/keystatic.config.ts"
+(cd "$ks" && sed 's|"files": \["keystatic.config.ts"\]|"files": ["keystatic.config.ts", "src/app/api/media/route.ts"]|' tsconfig.json > tsconfig.library.json && npx tsc -p tsconfig.library.json)
+sed -i '/^media_field = "library"$/d' fiducial.toml
+"$fid" derive >/dev/null
 sed -i 's|^media_dir = "media"$|media_dir = "media"\nstorage = "github"\nrepo = "acme/site"|' fiducial.toml
 "$fid" derive >/dev/null
 grep -q 'kind: "github", repo: "acme/site"' apps/cms/keystatic.config.ts || { echo "GitHub storage not derived" >&2; exit 1; }
