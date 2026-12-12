@@ -609,3 +609,48 @@ fn the_library_picture_field_keeps_values_and_empty_fields() {
     assert!(root.join("apps/cms/src/media/picture.tsx").is_file());
     assert!(root.join("apps/cms/src/app/api/media/route.ts").is_file());
 }
+
+/// Each language is its own form, so an entry links to the other one, and a
+/// product that says where its site runs gets a preview of the saved page.
+#[test]
+fn entries_link_to_their_other_languages_and_to_their_page() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = cms_product(tmp.path());
+    let content = root.join("content.toml");
+    let mut toml = std::fs::read_to_string(&content).unwrap();
+    toml.push_str(
+        "\n[collections.shots]\nkind = \"collection\"\nschema = { title = \"string\" }\nbody = \"none\"\nroute = \"/shots/{slug}\"\n",
+    );
+    std::fs::write(&content, toml).unwrap();
+    for locale in ["en", "sr"] {
+        let dir = root.join("content/shots").join(locale);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.md"), "---\ntitle: \"A\"\n---\n").unwrap();
+    }
+    let config_path = root.join("fiducial.toml");
+    let config = std::fs::read_to_string(&config_path).unwrap().replace(
+        "[cms]\n",
+        "[cms]\npreview_url = \"http://localhost:3000\"\n",
+    );
+    std::fs::write(&config_path, config).unwrap();
+
+    let out = run(&root, &["derive"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let config = std::fs::read_to_string(root.join("apps/cms/keystatic.config.ts")).unwrap();
+    assert!(config.contains("_languages: languages({"), "{config}");
+    assert!(
+        config.contains("previewUrl: \"http://localhost:3000/shots/{slug}\""),
+        "{config}"
+    );
+    assert!(
+        config.contains("previewUrl: \"http://localhost:3000/sr/shots/{slug}\""),
+        "{config}"
+    );
+    for file in [
+        "editor/languages.tsx",
+        "app/compare/page.tsx",
+        "media/shrink.ts",
+    ] {
+        assert!(root.join("apps/cms/src").join(file).is_file(), "{file}");
+    }
+}

@@ -97,7 +97,32 @@ through it — which shows up as a blank page long after the editing session.
 
 Tables are off in the body editor: Keystatic writes them in Markdoc's own
 syntax, which a Markdown renderer prints as text. An image dropped into a body
-is staged under the collection's media prefix, like a picture field's.
+is staged under the collection's media prefix, like a picture field's. A still
+photo there wider than `[cms.images] default.width` (2400) is scaled down as it
+is saved, keeping its name and format because the text points at it. That
+happens in the local save route, so not with `storage = "github"`.
+
+### Two languages side by side, and previews
+
+With more than one locale, each entry has a *Side by side with …* link that
+opens its two forms next to each other (`app/compare`); each saves on its own.
+
+`[cms] preview_url` is where the site runs locally. Entries of a collection
+with a `route` then get Keystatic's preview button, and `[cms.previews]` gives
+a path to what has none (`{slug}` is the file name; other locales are prefixed
+`/<locale>`):
+
+```toml
+[cms]
+preview_url = "http://localhost:3000"
+
+[cms.previews]
+now = "/now"
+```
+
+The preview is the real page, so it shows what was last saved. The watcher
+re-derives after a save, and first runs `scripts/sync-media.mjs` if the product
+has one. Start the site's dev server alongside the editor.
 
 `[cms.selects]`, `[cms.hints]` and `[cms.relations]` refine a field: a fixed
 list of choices, help text, and a searchable pick from another collection (a
@@ -199,8 +224,8 @@ default = { aspect = "16:9", width = 2400 }
 ```
 
 Its upload route (`app/api/media`) exists only in `next dev` and answers only on
-`localhost`. It covers frontmatter pictures: an image dropped into a body is
-still Keystatic's, stored as it arrives. Tina and Pages CMS have no such field.
+`localhost`. It covers frontmatter pictures; a picture in a body is handled as
+described above. Tina and Pages CMS have no such field.
 
 A collection declares its key prefix in `content.toml`:
 
