@@ -7,7 +7,7 @@
 //
 // Everything the editor writes is an ordinary file change: review it with
 // `git diff` and commit it. There is no store and no sync step.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, watch } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,8 +36,13 @@ let running = false;
 const derive = () => {
   clearTimeout(timer);
   timer = setTimeout(() => {
-    if (running) return;
+    // A save that lands during a derive is derived after it, not dropped.
+    if (running) return derive();
     running = true;
+    // A site that serves a copy of the media needs the new pictures copied, or a
+    // preview shows them missing until its dev server restarts.
+    const sync = join(repo, "scripts/sync-media.mjs");
+    if (existsSync(sync)) spawnSync(process.execPath, [sync], { cwd: repo, stdio: "inherit" });
     spawn("fid", ["derive"], { cwd: repo, stdio: "inherit", shell })
       .on("error", () => {
         // Not fatal: the editor keeps working, the site just shows the old copy.

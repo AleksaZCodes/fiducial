@@ -24,6 +24,7 @@
       "**/app/tokens.css",
       "**/wrangler.jsonc",
       "**/public/**",
+      "settings.json",
       "scripts/**",
       "tools/**",
       "apps/cms/**",

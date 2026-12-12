@@ -97,7 +97,32 @@ through it — which shows up as a blank page long after the editing session.
 
 Tables are off in the body editor: Keystatic writes them in Markdoc's own
 syntax, which a Markdown renderer prints as text. An image dropped into a body
-is staged under the collection's media prefix, like a picture field's.
+is staged under the collection's media prefix, like a picture field's. A still
+photo there wider than `[cms.images] default.width` (2400) is scaled down as it
+is saved, keeping its name and format because the text points at it. That
+happens in the local save route, so not with `storage = "github"`.
+
+### Two languages side by side, and previews
+
+With more than one locale, each entry has a *Side by side with …* link that
+opens its two forms next to each other (`app/compare`); each saves on its own.
+
+`[cms] preview_url` is where the site runs locally. Entries of a collection
+with a `route` then get Keystatic's preview button, and `[cms.previews]` gives
+a path to what has none (`{slug}` is the file name; other locales are prefixed
+`/<locale>`):
+
+```toml
+[cms]
+preview_url = "http://localhost:3000"
+
+[cms.previews]
+now = "/now"
+```
+
+The preview is the real page, so it shows what was last saved. The watcher
+re-derives after a save, and first runs `scripts/sync-media.mjs` if the product
+has one. Start the site's dev server alongside the editor.
 
 `[cms.selects]`, `[cms.hints]` and `[cms.relations]` refine a field: a fixed
 list of choices, help text, and a searchable pick from another collection (a
@@ -177,6 +202,31 @@ through the picker. Use it when a value carries more than a key (a focus point
 as `?focus=30,40`, a URL): the picker re-homes an image under the entry's own
 folder when it saves and keeps no query, so it would rewrite every such value.
 
+### `media_field`: what a picture field is
+
+| `media_field` | Keystatic shows | Stored value | Use it when |
+|---|---|---|---|
+| `picker` (default) | its own image field | rewritten to the entry's folder on save | a new product with no paths of its own |
+| `library` | upload, browse, focus point | kept exactly | values are paths you chose, or carry `?focus=x,y` |
+| `text` | a text field | kept exactly | pictures are managed outside the editor |
+
+`library` is this platform's own field (`apps/cms/src/media/`). An upload is
+turned upright, scaled down to the field's `width` (2400 without one) and saved
+as WebP in the collection's media folder; SVG, GIF and video are stored as they
+are. Nothing is cropped: clicking the picture writes a focus point into the
+value, and the preview shows it in the field's `aspect`. Both come from
+`[cms.images]`:
+
+```toml
+[cms.images]
+default = { aspect = "16:9", width = 2400 }
+"site.portrait" = { aspect = "5:6", width = 1600 }
+```
+
+Its upload route (`app/api/media`) exists only in `next dev` and answers only on
+`localhost`. It covers frontmatter pictures; a picture in a body is handled as
+described above. Tina and Pages CMS have no such field.
+
 A collection declares its key prefix in `content.toml`:
 
 ```toml
@@ -190,8 +240,8 @@ media = "site/blog"    # defaults to the collection's own name
 as `settings.toml.bak`, since JSON cannot hold its comments) and removes
 `tools/cms/`'s editor files. Delete the derived `tools/cms/config.yml` by hand,
 add `editor = "keystatic"` to `[cms]` if you like it stated, and run
-`pnpm install`. Decap-only keys (`media_prefix`, `[cms.images]` crops) are
-ignored.
+`pnpm install`. Decap's `media_prefix` is ignored; `[cms.images]` is read by
+`media_field = "library"`, which does not crop.
 
 ## Hosted Keystatic (GitHub storage)
 

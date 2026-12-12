@@ -339,7 +339,7 @@ function main() {
         checkSchema(meta, schema, where, spec.objects ?? {});
         if (body && !wantsBody)
           fail(`${where}: collection declares body = "none" but this entry has one`);
-        if (!body && wantsBody)
+        if (!body && wantsBody && spec.body_required !== false)
           fail(`${where}: collection declares body = "rich" but this entry has none`);
         normalizeDates(meta, schema, where);
         return { slug: f.replace(/\.md$/, ""), ...meta, ...(wantsBody ? { body } : {}) };
