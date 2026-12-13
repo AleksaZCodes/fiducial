@@ -21,7 +21,7 @@ pins and settings consistent.
 
 | Output | From |
 |---|---|
-| `firmware/<role>/…/points.{rs,h,json}` | the role's points: ids, units, ranges, bindings, interlocks |
+| `firmware/<role>/…/points.{rs,h,json}` | the role's points: ids, units, ranges, bindings, interlocks, and each `calibration` key as a column (`Point::Soil1.calibration_dry_mv()`) |
 | `firmware/<role>/…/schedules.{rs,h,json}` | the role's schedules |
 | `firmware/<role>/…/reasons.{rs,h,json}` | when a rule declares `reasons`: one entry per rule and code, with its catalog key |
 | `firmware/<role>/…/timezones.{rs,h,json}` | when a schedule declares a `timezone`: the UTC offset in force from 2024 to 2060, at every change |
