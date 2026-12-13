@@ -41,8 +41,47 @@ pub struct WorldState {
     store: BTreeMap<String, Vec<u8>>,
     now_ms: u64,
     watchdog_feeds: u32,
+    utc_s: Option<u32>,
+    wires: BTreeMap<String, WireState>,
+    busy_us: u64,
+    net_up: bool,
+    connects: Vec<ConnectRecord>,
+    published: Vec<Published>,
+    subscribed: Vec<String>,
+    incoming: VecDeque<(String, Vec<u8>)>,
     /// Names the node declares, by kind. Asking for another is `NotDeclared`.
     declared: BTreeMap<String, Kind>,
+}
+
+/// A single-wire line: whether the program holds it low, the levels a device on
+/// it will present while it is released, and every pull the program made.
+#[derive(Default)]
+struct WireState {
+    held_low: bool,
+    script: VecDeque<bool>,
+    pulls: u32,
+}
+
+/// What a session was opened with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectRecord {
+    /// The will's topic.
+    pub will_topic: String,
+    /// The will's payload.
+    pub will_payload: Vec<u8>,
+    /// Whether the will is retained.
+    pub will_retain: bool,
+}
+
+/// A message the program published.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Published {
+    /// Topic.
+    pub topic: String,
+    /// Payload.
+    pub payload: Vec<u8>,
+    /// Retained.
+    pub retain: bool,
 }
 
 /// A handle to the simulated world.
@@ -118,6 +157,66 @@ impl World {
     /// A stored value.
     pub fn stored(&self, key: &str) -> Option<Vec<u8>> {
         self.0.borrow().store.get(key).cloned()
+    }
+
+    /// Tell the program the time: seconds since 1970 UTC. Until this is called the
+    /// board answers `None`, as a node that has not reached an NTP server does.
+    pub fn set_utc_s(&self, utc_s: u32) {
+        self.0.borrow_mut().utc_s = Some(utc_s);
+    }
+
+    /// Declare a single-wire line (as the topology would) and queue the levels a
+    /// device on it presents while the program has released it, one per read.
+    /// After the queue is empty the released line reads high, the pull-up.
+    pub fn script_wire(&self, net: &str, levels: &[bool]) {
+        self.declare(net, Kind::Wire);
+        self.0
+            .borrow_mut()
+            .wires
+            .entry(net.into())
+            .or_default()
+            .script
+            .extend(levels.iter().copied());
+    }
+
+    /// How many times the program pulled a single-wire line low.
+    pub fn wire_pulls(&self, net: &str) -> u32 {
+        self.0.borrow().wires.get(net).map_or(0, |w| w.pulls)
+    }
+
+    /// Microseconds the program has spent in a busy-wait delay.
+    pub fn busy_us(&self) -> u64 {
+        self.0.borrow().busy_us
+    }
+
+    /// Bring the simulated network up: a connection is accepted. It starts down,
+    /// so a program sees [`fiducial_board::net::NetError::Unavailable`] until a
+    /// test says otherwise.
+    pub fn set_network_up(&self, up: bool) {
+        self.0.borrow_mut().net_up = up;
+    }
+
+    /// The sessions the program opened, in order.
+    pub fn connects(&self) -> Vec<ConnectRecord> {
+        self.0.borrow().connects.clone()
+    }
+
+    /// Everything the program published, in order.
+    pub fn published(&self) -> Vec<Published> {
+        self.0.borrow().published.clone()
+    }
+
+    /// The topic filters the program subscribed to, in order.
+    pub fn subscriptions(&self) -> Vec<String> {
+        self.0.borrow().subscribed.clone()
+    }
+
+    /// A message the broker delivers to the program.
+    pub fn deliver(&self, topic: &str, payload: &[u8]) {
+        self.0
+            .borrow_mut()
+            .incoming
+            .push_back((topic.into(), payload.to_vec()));
     }
 
     /// Milliseconds on the simulated clock.
@@ -382,7 +481,7 @@ impl Board for SimBoard {
     type I2c = SimI2c;
     type Delay = SimDelay;
     type Storage = SimStorage;
-    type Network = fiducial_board::net::NoNetwork;
+    type Network = SimNetwork;
 
     fn input(&mut self, net: &str) -> Result<SimPin, NotDeclared> {
         self.declared(net, Kind::Input)?;
@@ -432,7 +531,12 @@ impl Board for SimBoard {
     }
 
     fn network(&mut self) -> Self::Network {
-        fiducial_board::net::NoNetwork
+        SimNetwork {
+            world: self.world.clone(),
+        }
+    }
+    fn utc_s(&self) -> Option<u32> {
+        self.world.0.borrow().utc_s
     }
     fn now_ms(&self) -> u64 {
         self.world.0.borrow().now_ms
@@ -452,6 +556,172 @@ impl Board for SimBoard {
     }
     fn facts(&self) -> Facts {
         self.facts
+    }
+}
+
+/// A single-wire line over the world.
+pub struct SimWire {
+    world: World,
+    net: String,
+}
+
+impl ErrorType for SimWire {
+    type Error = ErrorKind;
+}
+
+impl InputPin for SimWire {
+    /// Held low by the program, the line reads low; released, it reads what the
+    /// scripted device presents, then high.
+    fn is_high(&mut self) -> Result<bool, Self::Error> {
+        let mut w = self.world.0.borrow_mut();
+        let wire = w.wires.entry(self.net.clone()).or_default();
+        if wire.held_low {
+            return Ok(false);
+        }
+        Ok(wire.script.pop_front().unwrap_or(true))
+    }
+    fn is_low(&mut self) -> Result<bool, Self::Error> {
+        self.is_high().map(|h| !h)
+    }
+}
+
+impl OutputPin for SimWire {
+    fn set_low(&mut self) -> Result<(), Self::Error> {
+        let mut w = self.world.0.borrow_mut();
+        let wire = w.wires.entry(self.net.clone()).or_default();
+        if !wire.held_low {
+            wire.pulls += 1;
+        }
+        wire.held_low = true;
+        Ok(())
+    }
+    fn set_high(&mut self) -> Result<(), Self::Error> {
+        self.world
+            .0
+            .borrow_mut()
+            .wires
+            .entry(self.net.clone())
+            .or_default()
+            .held_low = false;
+        Ok(())
+    }
+}
+
+/// A busy-wait delay: it only counts the microseconds.
+pub struct SimBusy {
+    world: World,
+}
+
+impl embedded_hal::delay::DelayNs for SimBusy {
+    fn delay_ns(&mut self, ns: u32) {
+        self.world.0.borrow_mut().busy_us += (ns as u64).div_ceil(1000);
+    }
+}
+
+impl fiducial_board::Wires for SimBoard {
+    type Wire = SimWire;
+    type Busy = SimBusy;
+
+    fn wire(&mut self, net: &str) -> Result<SimWire, NotDeclared> {
+        self.declared(net, Kind::Wire)?;
+        Ok(SimWire {
+            world: self.world.clone(),
+            net: net.into(),
+        })
+    }
+    fn busy_delay(&mut self) -> SimBusy {
+        SimBusy {
+            world: self.world.clone(),
+        }
+    }
+}
+
+/// The link to a broker, scripted by the test: it connects when the world's
+/// network is up, records what the program publishes and subscribes to, and
+/// hands the program the messages the test delivers.
+pub struct SimNetwork {
+    world: World,
+}
+
+/// A session on the simulated broker.
+pub struct SimSession {
+    world: World,
+}
+
+impl fiducial_board::net::Network for SimNetwork {
+    type Session = SimSession;
+    async fn connect(
+        &mut self,
+        with: fiducial_board::net::Connect<'_>,
+    ) -> Result<SimSession, fiducial_board::net::NetError> {
+        let mut w = self.world.0.borrow_mut();
+        if !w.net_up {
+            return Err(fiducial_board::net::NetError::Unavailable);
+        }
+        w.connects.push(ConnectRecord {
+            will_topic: with.will.topic.into(),
+            will_payload: with.will.payload.to_vec(),
+            will_retain: with.will.retain,
+        });
+        w.subscribed.clear();
+        Ok(SimSession {
+            world: self.world.clone(),
+        })
+    }
+}
+
+impl fiducial_board::net::Mqtt for SimSession {
+    async fn publish(
+        &mut self,
+        topic: &str,
+        payload: &[u8],
+        retain: bool,
+    ) -> Result<(), fiducial_board::net::NetError> {
+        let mut w = self.world.0.borrow_mut();
+        if !w.net_up {
+            return Err(fiducial_board::net::NetError::Lost);
+        }
+        w.published.push(Published {
+            topic: topic.into(),
+            payload: payload.to_vec(),
+            retain,
+        });
+        Ok(())
+    }
+    async fn subscribe(&mut self, filter: &str) -> Result<(), fiducial_board::net::NetError> {
+        let mut w = self.world.0.borrow_mut();
+        if !w.net_up {
+            return Err(fiducial_board::net::NetError::Lost);
+        }
+        w.subscribed.push(filter.into());
+        Ok(())
+    }
+    /// Waits, yielding, until the test delivers a message.
+    async fn next(
+        &mut self,
+        topic: &mut [u8],
+        payload: &mut [u8],
+    ) -> Result<fiducial_board::net::Incoming, fiducial_board::net::NetError> {
+        loop {
+            {
+                let mut w = self.world.0.borrow_mut();
+                if !w.net_up {
+                    return Err(fiducial_board::net::NetError::Lost);
+                }
+                if let Some((t, p)) = w.incoming.pop_front() {
+                    if t.len() > topic.len() || p.len() > payload.len() {
+                        return Err(fiducial_board::net::NetError::TooLarge);
+                    }
+                    topic[..t.len()].copy_from_slice(t.as_bytes());
+                    payload[..p.len()].copy_from_slice(&p);
+                    return Ok(fiducial_board::net::Incoming {
+                        topic_len: t.len(),
+                        payload_len: p.len(),
+                    });
+                }
+            }
+            YieldOnce(false).await;
+        }
     }
 }
 
@@ -623,5 +893,75 @@ mod tests {
         assert_eq!(out.0, [0xAB, 0xCD]);
         assert_eq!(out.1, b"hi");
         assert_eq!(w.i2c_written(), vec![(0x62, vec![0x10])]);
+    }
+
+    #[test]
+    fn a_single_wire_line_reads_what_the_device_presents_and_low_when_held() {
+        use fiducial_board::Wires;
+        let w = World::new();
+        w.script_wire("dq", &[false, true, false]);
+        let mut b = SimBoard::new(&w, SimBoard::default_facts());
+        let mut dq = b.wire("dq").unwrap();
+        let mut busy = b.busy_delay();
+        dq.set_low().unwrap();
+        embedded_hal::delay::DelayNs::delay_us(&mut busy, 480);
+        assert!(dq.is_low().unwrap(), "held low by the program");
+        dq.set_high().unwrap();
+        assert!(
+            dq.is_low().unwrap(),
+            "released: the scripted device pulls it low"
+        );
+        assert!(dq.is_high().unwrap());
+        assert!(dq.is_low().unwrap());
+        assert!(
+            dq.is_high().unwrap(),
+            "after the script the pull-up holds it high"
+        );
+        assert_eq!(w.wire_pulls("dq"), 1);
+        assert_eq!(w.busy_us(), 480);
+        assert!(matches!(b.wire("other"), Err(NotDeclared(Kind::Wire))));
+    }
+
+    #[test]
+    fn the_simulated_network_connects_when_up_records_and_delivers() {
+        use fiducial_board::net::{Connect, Mqtt, NetError, Network, Will};
+        let w = World::new();
+        let mut b = SimBoard::new(&w, SimBoard::default_facts());
+        assert_eq!(b.utc_s(), None);
+        w.set_utc_s(1_800_000_000);
+        assert_eq!(b.utc_s(), Some(1_800_000_000));
+        let with = Connect {
+            will: Will {
+                topic: "p/n/online",
+                payload: &[0],
+                retain: true,
+            },
+            keep_alive_s: 30,
+        };
+        let mut net = b.network();
+        assert!(matches!(
+            poll_n(net.connect(with), 2),
+            Some(Err(NetError::Unavailable))
+        ));
+        w.set_network_up(true);
+        let mut session = poll_n(net.connect(with), 2).unwrap().unwrap();
+        assert_eq!(w.connects()[0].will_topic, "p/n/online");
+        assert!(poll_n(session.publish("p/n/stanje", &[1, 2], false), 2)
+            .unwrap()
+            .is_ok());
+        assert_eq!(w.published()[0].payload, vec![1, 2]);
+        assert!(poll_n(session.subscribe("p/n/nalog"), 2).unwrap().is_ok());
+        assert_eq!(w.subscriptions(), vec!["p/n/nalog".to_string()]);
+        let (mut t, mut p) = ([0u8; 32], [0u8; 32]);
+        assert!(
+            poll_n(session.next(&mut t, &mut p), 3).is_none(),
+            "waits for a message"
+        );
+        w.deliver("p/n/nalog", &[9]);
+        let got = poll_n(session.next(&mut t, &mut p), 3).unwrap().unwrap();
+        assert_eq!(
+            (&t[..got.topic_len], &p[..got.payload_len]),
+            (&b"p/n/nalog"[..], &[9u8][..])
+        );
     }
 }

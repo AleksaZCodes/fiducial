@@ -1,7 +1,8 @@
 //! The `Board` for the ESP32 family under the `esp-idf` runtime, built from this
 //! unit's net table (`unit.rs`). Derived with the runner; do not edit.
 //!
-//! Digital inputs and outputs, a delay, the clock, the watchdog, the reset reason,
+//! Digital inputs and outputs, single-wire lines (open-drain, with a busy-wait
+//! delay), the wall clock from SNTP, a delay, the clock, the watchdog, the reset reason,
 //! the target's facts and the provisioned identity are real, and so is an analog
 //! input on the first ADC, read calibrated in millivolts. A serial port and an I²C
 //! bus are not built yet: asking for one is `NotDeclared`, which a program can
@@ -14,7 +15,8 @@ use esp_idf_svc::hal::adc::oneshot::config::{AdcChannelConfig, Calibration};
 use esp_idf_svc::hal::adc::oneshot::{AdcChannelDriver, AdcDriver};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::adc::{attenuation, ADC1};
-use esp_idf_svc::hal::gpio::{AnyIOPin, Input, Output, PinDriver, Pins, Pull};
+use esp_idf_svc::hal::delay::Ets;
+use esp_idf_svc::hal::gpio::{AnyIOPin, Input, InputOutput, Output, PinDriver, Pins, Pull};
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault};
 use esp_idf_svc::sys;
@@ -23,7 +25,7 @@ use fiducial_board::config::{self, Config};
 use fiducial_board::embedded_hal::i2c::{self, ErrorType as I2cErrorType};
 use fiducial_board::{
     AnalogInput, Board, DeviceId, Facts, Identity, Kind, NotDeclared, ResetReason, Storage,
-    StorageError,
+    StorageError, Wires,
 };
 
 use crate::network::{IdfNetwork, Parts};
@@ -327,5 +329,35 @@ impl Board for IdfBoard {
     }
     fn facts(&self) -> Facts {
         unit::FACTS
+    }
+    fn utc_s(&self) -> Option<u32> {
+        // The system clock starts at 1970 and SNTP (started by the network once
+        // it has a link) sets it; a date before 2024 means it has not been set.
+        let s = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs();
+        if s >= 1_704_067_200 {
+            u32::try_from(s).ok()
+        } else {
+            None
+        }
+    }
+}
+
+impl Wires for IdfBoard {
+    type Wire = PinDriver<'static, InputOutput>;
+    type Busy = Ets;
+
+    fn wire(&mut self, name: &str) -> Result<Self::Wire, NotDeclared> {
+        let pin = net(name, &[Usage::SingleWire]).ok_or(NotDeclared(Kind::Wire))?;
+        // Open-drain: low pulls the line down, high releases it to the pull-up in
+        // the hardware, and the level can be read either way.
+        let mut d = PinDriver::input_output_od(pin, Pull::Floating).map_err(|_| NotDeclared(Kind::Wire))?;
+        let _ = d.set_high();
+        Ok(d)
+    }
+    fn busy_delay(&mut self) -> Self::Busy {
+        Ets
     }
 }

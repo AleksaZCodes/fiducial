@@ -68,6 +68,8 @@ pub enum Kind {
     Serial,
     /// An I²C bus.
     I2c,
+    /// A single bidirectional line.
+    Wire,
 }
 
 /// The node's declaration has no such net or bus.
@@ -205,4 +207,37 @@ pub trait Board {
     fn identity(&self) -> Option<Identity<'_>>;
     /// The target's facts.
     fn facts(&self) -> Facts;
+    /// Seconds since 1970-01-01 UTC, `None` until the node has learned the time
+    /// from the network. A board with no clock source keeps this answer. The
+    /// time is kept running offline once learned, so it is `Some` again after a
+    /// reboot only when the runtime has a battery-backed clock.
+    fn utc_s(&self) -> Option<u32> {
+        None
+    }
+}
+
+/// A board that also has single-wire lines: one pin that is driven low and
+/// released (open-drain, with the pull-up in the hardware) and read back, timed
+/// in microseconds.
+///
+/// DHT-class sensors and the 1-Wire bus are this: the protocol is nothing but
+/// how long the line is held low and how long it stays low or high. That timing
+/// is finer than any task timer, so a program uses [`Wires::busy_delay`] for it,
+/// never [`Board::delay`], and keeps each exchange short. A runtime may be
+/// interrupted in the middle of one; a program checks the checksum or CRC the
+/// protocol carries and tries again.
+///
+/// This is a trait of its own so a runtime that cannot offer it still builds
+/// every program that does not ask for it.
+pub trait Wires: Board {
+    /// A single-wire line: `set_low` pulls it down, `set_high` releases it, and
+    /// `is_high` reads the level, so the two traits together are the line.
+    type Wire: InputPin + OutputPin;
+    /// A delay that waits by counting microseconds instead of yielding.
+    type Busy: embedded_hal::delay::DelayNs;
+
+    /// The single-wire line `net`, released.
+    fn wire(&mut self, net: &str) -> Result<Self::Wire, NotDeclared>;
+    /// A busy-wait delay.
+    fn busy_delay(&mut self) -> Self::Busy;
 }

@@ -76,14 +76,14 @@ part = "esp32-c6-devkitc-1"      # from the module library
 [[wire]]
 net    = "RELAY_PUMP"
 ends   = ["mcu.GPIO18", "relays.IN1"]
-use    = "output"                # analog-in | output | contact
+use    = "output"                # analog-in | output | contact | switched-supply | single-wire
 colour = "green"
 ```
 
 `use` picks the pin rules a wire is checked against. Derive refuses:
 
 - an `analog-in` wire on a pin with no ADC;
-- an `output` on a strapping or USB pin;
+- an `output` (or a `single-wire` line) on a strapping or USB pin;
 - a `contact` to GND on a pin the boot ROM drives;
 - a pin that carries two nets;
 - a physical bus (anything but `ip` and `usb`) that connects a node but has no

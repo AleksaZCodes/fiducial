@@ -30,6 +30,25 @@ Under `firmware/programs/` the guard refuses:
 The rule reads the target rows, so adding a chip refuses its crates too. It
 runs when an agent writes into the directory and again in `fid test firmware`.
 
+## Single-wire lines, the time and the simulated network
+
+A wire with `use = "single-wire"` is one bidirectional open-drain line with the
+pull-up in the hardware: a DHT22, a 1-Wire bus. A program that has such a net
+takes `B: Board + Wires` and asks `board.wire("net")`, which is a pin that is
+both `InputPin` and `OutputPin` (`set_low` pulls down, `set_high` releases,
+`is_high` reads), and `board.busy_delay()`, a blocking microsecond delay. Use the
+busy delay for protocol timing and `board.delay()` for everything else. A runtime
+may be interrupted in the middle of an exchange, so check the checksum or CRC the
+protocol carries and read again. Only the `esp-idf` runtime builds them yet; a
+program that needs `Wires` does not compile on another.
+
+`board.utc_s()` is the time in seconds since 1970, `None` until the node has
+learned it from the network (SNTP, on `esp-idf`).
+
+`fiducial-sim`'s `SimBoard` has all of these for the host: `World::script_wire`,
+`set_utc_s`, and a network that `set_network_up` brings up, that records every
+publish and subscribe, and that hands the program what `deliver` queues.
+
 ## Test on the host
 
 ```sh
