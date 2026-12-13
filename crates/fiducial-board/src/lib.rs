@@ -128,6 +128,8 @@ pub struct Identity<'a> {
     pub product: &'a str,
     /// The deployment this node belongs to.
     pub deployment: &'a str,
+    /// The node's id in the topology (`krov`, `ucionica1`): the name in its topics.
+    pub node: &'a str,
 }
 
 /// Radios the chip carries.

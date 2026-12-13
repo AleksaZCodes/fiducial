@@ -235,7 +235,7 @@ pub struct SimBoard {
     world: World,
     facts: Facts,
     reset: ResetReason,
-    identity: Option<(DeviceId, String, String)>,
+    identity: Option<(DeviceId, String, String, String)>,
 }
 
 impl SimBoard {
@@ -273,8 +273,14 @@ impl SimBoard {
     }
 
     /// Give the node a provisioned identity.
-    pub fn provisioned(mut self, device: DeviceId, product: &str, deployment: &str) -> Self {
-        self.identity = Some((device, product.into(), deployment.into()));
+    pub fn provisioned(
+        mut self,
+        device: DeviceId,
+        product: &str,
+        deployment: &str,
+        node: &str,
+    ) -> Self {
+        self.identity = Some((device, product.into(), deployment.into(), node.into()));
         self
     }
 
@@ -548,10 +554,11 @@ impl Board for SimBoard {
         self.reset
     }
     fn identity(&self) -> Option<Identity<'_>> {
-        self.identity.as_ref().map(|(d, p, dep)| Identity {
+        self.identity.as_ref().map(|(d, p, dep, n)| Identity {
             device: *d,
             product: p,
             deployment: dep,
+            node: n,
         })
     }
     fn facts(&self) -> Facts {
@@ -852,9 +859,10 @@ mod tests {
         let w = World::new();
         let mut b = SimBoard::new(&w, SimBoard::default_facts())
             .with_reset_reason(ResetReason::Watchdog)
-            .provisioned(DeviceId::new([7; 8]), "p", "d");
+            .provisioned(DeviceId::new([7; 8]), "p", "d", "n1");
         assert_eq!(b.reset_reason(), ResetReason::Watchdog);
         assert_eq!(b.identity().unwrap().deployment, "d");
+        assert_eq!(b.identity().unwrap().node, "n1");
         assert_eq!(b.facts().adc_input_max_mv, 3300);
         let mut st = b.storage();
         st.write("k", b"abc").unwrap();
