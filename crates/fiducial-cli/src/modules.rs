@@ -439,9 +439,17 @@ pub fn validate(
         let Some(usage) = w.usage.as_deref() else {
             continue;
         };
-        if !["analog-in", "output", "contact", "switched-supply"].contains(&usage) {
+        if ![
+            "analog-in",
+            "output",
+            "contact",
+            "switched-supply",
+            "single-wire",
+        ]
+        .contains(&usage)
+        {
             out.push(at(format!(
-                "wire `{}`: use = \"{usage}\" is not analog-in, output, contact or switched-supply",
+                "wire `{}`: use = \"{usage}\" is not analog-in, output, contact, switched-supply or single-wire",
                 w.net
             )));
             continue;
@@ -487,7 +495,7 @@ pub fn validate(
                     .map(&at),
             );
         }
-        if usage == "output" || usage == "switched-supply" {
+        if usage == "output" || usage == "switched-supply" || usage == "single-wire" {
             if let Some(r) = roles.iter().find(|r| *r == "strapping" || *r == "usb") {
                 out.push(at(format!(
                     "wire `{}`: an output on {} pin {pin}, a {r} pin, changes how the chip boots or \
@@ -1385,6 +1393,19 @@ ends = ["mcu.GPIO18", "relays.IN1"]
         );
         let out = s3(&wires, "", false);
         assert!(out.contains("strapping") && out.contains("GPIO0"), "{out}");
+    }
+
+    #[test]
+    fn a_single_wire_line_is_held_to_the_pin_rules_of_an_output() {
+        let dht = "[[module]]\nid = \"dht\"\npart = \"dht22-module\"\n";
+        let wire = |pin: &str| {
+            format!("{dht}[[wire]]\nnet = \"D\"\nuse = \"single-wire\"\nends = [\"mcu.{pin}\", \"dht.DATA\"]\n")
+        };
+        assert!(s3(&wire("GPIO4"), "", true).is_empty());
+        let strapping = s3(&wire("GPIO0"), "", true);
+        assert!(strapping.contains("a strapping pin"), "{strapping}");
+        let usb = s3(&wire("GPIO19"), "", false);
+        assert!(usb.contains("usb"), "{usb}");
     }
 
     #[test]

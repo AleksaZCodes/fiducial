@@ -586,36 +586,56 @@ pub fn schedules_table(m: &Monitoring, role: &str) -> Table {
 }
 
 pub fn points_table(m: &Monitoring, t: &Topology, role: &str) -> Table {
+    // One column per calibration key any of the role's points gives, so firmware
+    // reads `Point::Soil1.calibration_dry_mv()` and never types the number.
+    let keys: std::collections::BTreeSet<String> = m
+        .points_of_role(t, role)
+        .iter()
+        .flat_map(|p| p.calibration.iter().flat_map(|c| c.keys().cloned()))
+        .collect();
+    let keys: Vec<&'static str> = keys
+        .into_iter()
+        .map(|k| &*Box::leak(format!("calibration_{k}").into_boxed_str()))
+        .collect();
     let entries = m
         .points_of_role(t, role)
         .iter()
         .enumerate()
         .map(|(i, p)| {
+            let cal = |k: &str| {
+                let key = k.strip_prefix("calibration_").unwrap_or(k);
+                match p.calibration.as_ref().and_then(|c| c.get(key)) {
+                    Some(toml::Value::Float(f)) => Value::Float(*f),
+                    Some(toml::Value::Integer(n)) => Value::Float(*n as f64),
+                    _ => Value::None,
+                }
+            };
             let (lo, hi) = match p.range {
                 Some([a, b]) => (Value::Float(a), Value::Float(b)),
                 None => (Value::None, Value::None),
             };
-            (
-                p.id.clone(),
-                vec![
-                    ("id", Value::Int(i as i64 + 1)),
-                    ("kind", Value::Str(kind_name(p.kind).into())),
-                    ("unit", opt_str(&p.unit)),
-                    ("min", lo),
-                    ("max", hi),
-                    ("bus", opt_str(&p.bus)),
-                    (
-                        "address",
-                        p.address
-                            .map(|a| Value::Int(a as i64))
-                            .unwrap_or(Value::None),
-                    ),
-                    ("net", opt_str(&p.net)),
-                    ("pin", opt_str(&p.pin.clone().or_else(|| p.adc.clone()))),
-                    ("calibrated", Value::Bool(p.calibration.is_some())),
-                    ("interlock", opt_str(&p.interlock)),
-                ],
-            )
+            let mut fields = vec![
+                ("id", Value::Int(i as i64 + 1)),
+                ("kind", Value::Str(kind_name(p.kind).into())),
+                ("unit", opt_str(&p.unit)),
+                ("min", lo),
+                ("max", hi),
+                ("bus", opt_str(&p.bus)),
+                (
+                    "address",
+                    p.address
+                        .map(|a| Value::Int(a as i64))
+                        .unwrap_or(Value::None),
+                ),
+                ("net", opt_str(&p.net)),
+                ("pin", opt_str(&p.pin.clone().or_else(|| p.adc.clone()))),
+                ("calibrated", Value::Bool(p.calibration.is_some())),
+                ("interlock", opt_str(&p.interlock)),
+            ];
+            for k in &keys {
+                fields.push((*k, cal(k)));
+            }
+            (p.id.clone(), fields)
         })
         .collect();
     Table {
@@ -1104,6 +1124,25 @@ parameters = ["co2_on"]
             e.contains("share firmware `room` but declare different points"),
             "{e}"
         );
+    }
+
+    #[test]
+    fn a_calibration_reaches_the_firmware_table_as_numbers() {
+        let t: Topology = toml::from_str(TOPO).unwrap();
+        let m: Monitoring = toml::from_str(&MON.replacen(
+            "limits = [\"co2_on\"]\n",
+            "limits = [\"co2_on\"]\ncalibration = { dry_mv = 2600, wet_mv = 1100.5 }\n",
+            1,
+        ))
+        .unwrap();
+        let rs = render_points(&m, &t, "room", DECLARATION, "rs").unwrap();
+        assert!(
+            rs.contains("pub const fn calibration_dry_mv(self) -> Option<f32>"),
+            "{rs}"
+        );
+        assert!(rs.contains("Point::Co2 => Some(2600.0)"), "{rs}");
+        assert!(rs.contains("Point::Co2 => Some(1100.5)"), "{rs}");
+        assert!(rs.contains("Point::Fan => None"), "{rs}");
     }
 
     #[test]

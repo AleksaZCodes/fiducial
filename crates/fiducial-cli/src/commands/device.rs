@@ -194,6 +194,10 @@ pub fn provision(o: ProvisionOptions) -> Result<()> {
             fiducial_board::config::KEY_DEPLOYMENT.into(),
             deployment.clone().into_bytes(),
         ),
+        (
+            fiducial_board::config::KEY_NODE.into(),
+            c.node.as_bytes().to_vec(),
+        ),
     ];
     for n in &needs {
         entries.push((n.key.clone(), given[&n.key].clone()));

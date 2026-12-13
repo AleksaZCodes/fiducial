@@ -173,7 +173,7 @@ fn ways_of(t: &Topology, node: &topology::Node) -> Vec<String> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Net {
     pub name: String,
-    /// `analog-in`, `output`, `contact` or `switched-supply`.
+    /// `analog-in`, `output`, `contact`, `switched-supply` or `single-wire`.
     pub usage: String,
     /// The board's label for the pin.
     pub pin: String,
@@ -541,13 +541,14 @@ pub fn render_runner_source(r: &Runner) -> String {
 pub fn render_unit_source(r: &Runner) -> String {
     let (u, t) = (r.unit, r.target);
     let mut s = String::from(
-        "//! Derived by fid build — do not edit.\n#![allow(dead_code)]\n\nuse fiducial_board::{Facts, Radios};\n\n#[derive(Clone, Copy, PartialEq, Eq)]\npub enum Usage {\n    AnalogIn,\n    Output,\n    Contact,\n    SwitchedSupply,\n}\n\npub struct Net {\n    pub name: &'static str,\n    pub usage: Usage,\n    pub pin: &'static str,\n    pub gpio: Option<u8>,\n}\n\npub const NETS: &[Net] = &[\n",
+        "//! Derived by fid build — do not edit.\n#![allow(dead_code)]\n\nuse fiducial_board::{Facts, Radios};\n\n#[derive(Clone, Copy, PartialEq, Eq)]\npub enum Usage {\n    AnalogIn,\n    Output,\n    Contact,\n    SwitchedSupply,\n    SingleWire,\n}\n\npub struct Net {\n    pub name: &'static str,\n    pub usage: Usage,\n    pub pin: &'static str,\n    pub gpio: Option<u8>,\n}\n\npub const NETS: &[Net] = &[\n",
     );
     for n in &u.nets {
         let usage = match n.usage.as_str() {
             "analog-in" => "AnalogIn",
             "contact" => "Contact",
             "switched-supply" => "SwitchedSupply",
+            "single-wire" => "SingleWire",
             _ => "Output",
         };
         s.push_str(&format!(

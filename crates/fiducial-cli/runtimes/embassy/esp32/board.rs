@@ -297,6 +297,7 @@ impl Board for EspBoard {
             device: DeviceId::new(device),
             product: c.text(config::KEY_PRODUCT)?,
             deployment: c.text(config::KEY_DEPLOYMENT)?,
+            node: c.text(config::KEY_NODE)?,
         })
     }
     fn facts(&self) -> Facts {

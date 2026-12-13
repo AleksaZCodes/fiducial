@@ -28,6 +28,8 @@ pub const KEY_DEVICE: &str = "device";
 pub const KEY_PRODUCT: &str = "product";
 /// The deployment this node belongs to.
 pub const KEY_DEPLOYMENT: &str = "deployment";
+/// The key of the node's id in the topology, the name its topics carry.
+pub const KEY_NODE: &str = "node";
 
 /// Why a region could not be written or read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

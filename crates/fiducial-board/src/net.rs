@@ -304,6 +304,12 @@ pub trait Mqtt {
     /// Subscribe to `filter`.
     async fn subscribe(&mut self, filter: &str) -> Result<(), NetError>;
     /// The next message from a subscription, written into the buffers.
+    ///
+    /// A program that must do other work while it waits drops this future (a
+    /// `select` against a timer). Whether that loses a message is the runtime's:
+    /// `esp-idf` reads from a queue, so it does not; the byte-stream client in
+    /// [`crate::mqtt`] reads a packet at a time and does, so a program on it
+    /// reconnects after a timeout instead.
     async fn next(&mut self, topic: &mut [u8], payload: &mut [u8]) -> Result<Incoming, NetError>;
 }
 
