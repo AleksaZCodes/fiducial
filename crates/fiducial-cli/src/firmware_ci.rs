@@ -124,8 +124,10 @@ permissions:
 
 ";
 
+// A `\` at the end of a line also skips the next line's indentation, so the
+// first line's first space is escaped to keep the step inside its list.
 const INSTALL_FID: &str = "\
-      - name: Install fid
+\x20     - name: Install fid
         run: |
           asset=\"fid-${FID_VERSION}-x86_64-unknown-linux-gnu.tar.gz\"
           url=\"https://github.com/AleksaZCodes/fiducial/releases/download/v${FID_VERSION}/${asset}\"
@@ -189,6 +191,21 @@ mod tests {
         // Only the Xtensa group installs espup and sources its environment.
         assert_eq!(y.matches("espup install").count(), 1);
         assert_eq!(y.matches("export-esp.sh\"\n          fid").count(), 1);
+    }
+
+    #[test]
+    fn every_step_is_indented_under_its_job() {
+        // A list item at column 0 ends the job's `steps` and the file no longer
+        // parses as a workflow (GitHub then shows a failed run with no jobs).
+        for y in [
+            render(&[group("rustup", vec![unit("embassy", "a")])], "1"),
+            render(&[group("espup", vec![unit("esp-idf", "a")])], "1"),
+        ] {
+            for line in y.lines() {
+                assert!(!line.starts_with("- "), "unindented list item: {line}");
+            }
+            assert!(y.contains("\n      - name: Install fid\n"));
+        }
     }
 
     #[test]
