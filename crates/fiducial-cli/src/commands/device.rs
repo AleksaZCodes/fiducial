@@ -75,11 +75,7 @@ fn resolve(node: &str) -> Result<Resolved> {
 /// The linked image: where `fid build` leaves it, unless one is given.
 fn binary_of(r: &Resolved, given: &Option<String>) -> Option<String> {
     given.clone().or_else(|| {
-        let p = r
-            .root
-            .join(firmware::BUILD_DIR)
-            .join(&r.group)
-            .join("target")
+        let p = firmware::target_dir(&r.root, &r.group, &r.unit)
             .join(&r.target.toolchain_for(&r.unit.runtime).triple)
             .join("release")
             .join(&r.unit.name);

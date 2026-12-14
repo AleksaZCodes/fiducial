@@ -115,6 +115,7 @@ pub fn run(o: Options) -> Result<()> {
             if let Some(h) = t.hal.get(&u.runtime) {
                 cmd.envs(&h.env);
             }
+            cmd.env("CARGO_TARGET_DIR", firmware::target_dir(&root, &g.name, u));
             if !o.features.is_empty() {
                 cmd.arg("--features").arg(o.features.join(","));
             }
@@ -133,10 +134,7 @@ pub fn run(o: Options) -> Result<()> {
             if !ok.success() {
                 failed.push(u.name.clone());
             } else if !o.check {
-                let elf = root
-                    .join(firmware::BUILD_DIR)
-                    .join(&g.name)
-                    .join("target")
+                let elf = firmware::target_dir(&root, &g.name, u)
                     .join(&tc.triple)
                     .join("release")
                     .join(&u.name);
