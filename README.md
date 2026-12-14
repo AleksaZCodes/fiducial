@@ -222,7 +222,7 @@ product actually needs.
 |---|---|---|
 | `adapters` | declares `adapters`; 1 pipeline(s); seeds a `fiducial.toml` block | `fid add capability adapters` |
 | `analytics` | declares `analytics`; 1 pipeline(s); seeds a `fiducial.toml` block | `fid add capability analytics` |
-| `api-axum` | a skill | `fid add capability api-axum` |
+| `api-axum` | 6 template file(s) | `fid add capability api-axum` |
 | `api-hono` | 9 template file(s); guard rules | `fid add capability api-hono` |
 | `brand` | declares `brand`; 2 pipeline(s); 2 template file(s); seeds a `fiducial.toml` block | `fid add capability brand` |
 | `cms` | declares `cms`; 1 pipeline(s); 14 template file(s); seeds a `fiducial.toml` block | `fid add capability cms` |
@@ -232,11 +232,11 @@ product actually needs.
 | `deploy-compose` | declares `deploy`; 1 pipeline(s); seeds a `fiducial.toml` block | `fid add capability deploy-compose` |
 | `design` | declares `design-system.md`; 1 pipeline(s); 4 template file(s) | `fid add capability design` |
 | `eda` | declares `board/board.interface.json`; 2 pipeline(s); 1 template file(s) | `fid add capability eda` |
-| `firmware-esp32c6` | guard rules | `fid add capability firmware-esp32c6` |
-| `firmware-esp32c6-idf` | guard rules | `fid add capability firmware-esp32c6-idf` |
-| `firmware-programs` | guard rules | `fid add capability firmware-programs` |
-| `firmware-rp2040` | guard rules | `fid add capability firmware-rp2040` |
-| `firmware-stm32` | guard rules | `fid add capability firmware-stm32` |
+| `firmware-esp32c6` | 9 template file(s); guard rules | `fid add capability firmware-esp32c6` |
+| `firmware-esp32c6-idf` | 8 template file(s); guard rules | `fid add capability firmware-esp32c6-idf` |
+| `firmware-programs` | 2 template file(s); guard rules | `fid add capability firmware-programs` |
+| `firmware-rp2040` | 11 template file(s); guard rules | `fid add capability firmware-rp2040` |
+| `firmware-stm32` | 10 template file(s); guard rules | `fid add capability firmware-stm32` |
 | `hardware` | declares `hardware/outline.svg`, `hardware/product.toml`; 1 pipeline(s); 12 template file(s) | `fid add capability hardware` |
 | `i18n` | declares `i18n`, `messages/en.json`, `messages/sr.json`; 2 pipeline(s); 3 template file(s); seeds a `fiducial.toml` block | `fid add capability i18n` |
 | `identity` | declares `identity`; 1 pipeline(s); seeds a `fiducial.toml` block | `fid add capability identity` |
