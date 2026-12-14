@@ -20,6 +20,8 @@ pub struct Vars {
     pub port: Option<String>,
     pub binary: Option<String>,
     pub file: Option<String>,
+    /// The unit's partition table, when its build wrote one.
+    pub partitions: Option<String>,
 }
 
 /// Which of the three commands.
@@ -93,6 +95,9 @@ fn expand(
                 .file
                 .clone()
                 .ok_or_else(|| anyhow::anyhow!("no config file to write"))?,
+            "partitions" => v.partitions.clone().ok_or_else(|| {
+                anyhow::anyhow!("this target flashes with a partition table derived from its row, and this one has none")
+            })?,
             "chip" => f.chip.clone().unwrap_or_default(),
             "offset" => format!("0x{:X}", region.map(|r| r.offset).unwrap_or(0)),
             "address" => format!(
@@ -315,6 +320,7 @@ mod tests {
             port: Some("/dev/ttyACM0".into()),
             binary: Some("img.elf".into()),
             file: Some("cfg.bin".into()),
+            partitions: Some("p.csv".into()),
         }
     }
 
@@ -323,7 +329,17 @@ mod tests {
         let (tool, args) =
             command(&target("esp32s3"), "native-usb", Action::Flash, &vars()).unwrap();
         assert_eq!(tool, "espflash");
-        assert_eq!(args, ["flash", "--port", "/dev/ttyACM0", "img.elf"]);
+        assert_eq!(
+            args,
+            [
+                "flash",
+                "--port",
+                "/dev/ttyACM0",
+                "--partition-table",
+                "p.csv",
+                "img.elf"
+            ]
+        );
         let (tool, args) =
             command(&target("rp2040"), "native-usb", Action::Provision, &vars()).unwrap();
         assert_eq!(
@@ -333,6 +349,16 @@ mod tests {
         let (tool, args) = command(&target("rp2040"), "swd", Action::Flash, &vars()).unwrap();
         assert_eq!(tool, "probe-rs");
         assert_eq!(args, ["download", "--chip", "RP2040", "img.elf"]);
+    }
+
+    #[test]
+    fn a_table_the_caller_did_not_supply_is_refused_by_name() {
+        let mut v = vars();
+        v.partitions = None;
+        let e = command(&target("esp32s3"), "native-usb", Action::Flash, &v).unwrap_err();
+        assert!(e.to_string().contains("derived from its row"), "{e}");
+        // A target that does not lay out its flash needs no table.
+        assert!(command(&target("rp2040"), "swd", Action::Flash, &v).is_ok());
     }
 
     #[test]

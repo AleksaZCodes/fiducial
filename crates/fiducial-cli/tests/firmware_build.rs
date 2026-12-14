@@ -298,9 +298,15 @@ fn flash_runs_the_tool_the_board_connection_picks() {
     );
     assert!(o.status.success(), "{}", text(&o));
     let args = std::fs::read_to_string(format!("{}.args", rec.display())).unwrap();
+    // The table is written to a temporary file; what matters is its name and that
+    // the flasher is told to use it.
+    let args = args.replace(
+        args.split_whitespace().nth(5).unwrap_or_default(),
+        "PARTITIONS",
+    );
     assert_eq!(
         args.trim(),
-        format!("espflash flash --port /dev/ttyACM0 {image}")
+        format!("espflash flash --port /dev/ttyACM0 --partition-table PARTITIONS {image}")
     );
 
     // `a` is a Pico on native USB: its boot ROM's tool, no port.

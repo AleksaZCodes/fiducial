@@ -109,7 +109,15 @@ pub struct ConfigRegion {
 /// The programs `fid flash`, `monitor` and `provision` may run.
 pub const FLASH_TOOLS: &[&str] = &["espflash", "probe-rs", "picotool"];
 
-const PLACEHOLDERS: &[&str] = &["port", "binary", "file", "offset", "address", "chip"];
+const PLACEHOLDERS: &[&str] = &[
+    "port",
+    "binary",
+    "file",
+    "offset",
+    "address",
+    "chip",
+    "partitions",
+];
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -215,6 +223,10 @@ pub struct Memory {
     /// where the config region begins (the default).
     #[serde(default)]
     pub image_kib: Option<u32>,
+    /// Where the application partition starts, when `fid build` writes the
+    /// partition table (`partitions.csv`) instead of the flasher's default.
+    #[serde(default)]
+    pub image_offset: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -410,6 +422,24 @@ impl Target {
             }
             _ => {}
         }
+        if let Some(off) = self.memory.image_offset {
+            let size = u64::from(self.memory.image_kib.unwrap_or(0)) * 1024;
+            let ceiling = [
+                self.config.as_ref().map(|c| u64::from(c.offset)),
+                self.storage.as_ref().map(|s| u64::from(s.offset)),
+            ]
+            .into_iter()
+            .flatten()
+            .min();
+            if off % 0x10000 != 0 || size == 0 || size % 0x10000 != 0 {
+                out.push(
+                    "memory.image_offset and image_kib must be whole 64 KiB blocks (image_kib set)"
+                        .into(),
+                );
+            } else if ceiling.is_some_and(|c| u64::from(off) + size > c) {
+                out.push("the application partition runs into the storage or config region".into());
+            }
+        }
         if let Some(st) = &self.storage {
             let end = st.offset.checked_add(st.size);
             if st.offset % 4096 != 0 || st.size % 4096 != 0 || st.size < 8192 {
@@ -555,7 +585,9 @@ mod tests {
         assert!(with("0x3FD000", "0x2000").is_empty());
         assert!(with("0x3FD800", "0x2000")[0].contains("whole 4 KiB sectors"));
         assert!(with("0x3FD000", "0x1000")[0].contains("whole 4 KiB sectors"));
-        assert!(with("0xFE000", "0x2000")[0].contains("inside the space the image"));
+        assert!(with("0xFE000", "0x2000")
+            .iter()
+            .any(|p| p.contains("inside the space the image")));
         assert!(with("0x3FE000", "0x2000")[0].contains("overlaps the config"));
     }
 }

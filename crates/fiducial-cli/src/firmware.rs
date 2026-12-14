@@ -405,8 +405,8 @@ pub fn render_workspace(g: &Group) -> String {
     // can build, so a chip crate that has moved on to a newer compiler than the
     // toolchain a family installs (the Xtensa one lags the stable channel) resolves
     // to the release before it, not to a build error.
-    // A std image with Wi-Fi, TLS and MQTT outgrows the 1 MiB application partition
-    // at the default optimisation level, so the ESP-IDF runtime builds for size.
+    // A std image with Wi-Fi, TLS and MQTT is large at the default optimisation
+    // level, so the ESP-IDF runtime builds for size.
     let profile = if g.units.iter().any(|u| u.runtime == "esp-idf") {
         "\n[profile.release]\nopt-level = \"s\"\nlto = \"fat\"\ncodegen-units = 1\n"
     } else {
@@ -663,6 +663,20 @@ pub fn render_runner_main(r: &Runner) -> Option<(String, String)> {
     Some((main, board))
 }
 
+/// The file name of the partition table a unit's build writes.
+pub const PARTITIONS_FILE: &str = "partitions.csv";
+
+/// The partition table for a target that lays out its own flash: NVS and PHY data
+/// where the chip's default table puts them, then the application from
+/// `image_offset` for `image_kib`. The config and storage regions lie above it.
+pub fn render_partitions(t: &Target) -> Option<String> {
+    let off = t.memory.image_offset?;
+    let size = u64::from(t.memory.image_kib?) * 1024;
+    Some(format!(
+        "# Derived by fid build — do not edit.\n# Name, Type, SubType, Offset, Size\nnvs,      data, nvs,     0x9000,  0x6000\nphy_init, data, phy,     0xf000,  0x1000\nfactory,  app,  factory, {off:#x}, {size:#x}\n"
+    ))
+}
+
 /// A runner's further files (a linker script, its build script), from the bring-up.
 pub fn render_runner_extras(r: &Runner) -> Vec<(&'static str, String)> {
     let Some(b) = r.bringup() else {
@@ -675,6 +689,7 @@ pub fn render_runner_extras(r: &Runner) -> Vec<(&'static str, String)> {
     );
     // The `embassy` network is written only for a unit that has one to run.
     let net = networked(r);
+    let table = render_partitions(t).map(|csv| (PARTITIONS_FILE, csv));
     b.extras
         .iter()
         .filter(|(path, _)| net || !(*path == "src/network.rs" && r.unit.runtime == "embassy"))
@@ -687,6 +702,7 @@ pub fn render_runner_extras(r: &Runner) -> Vec<(&'static str, String)> {
                     .replace("@@RAM_KIB@@", &t.memory.ram_kib.to_string()),
             )
         })
+        .chain(table)
         .collect()
 }
 
@@ -1113,6 +1129,30 @@ pub fn plan(root: &Path) -> Result<(Vec<Group>, BTreeMap<String, Target>)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_target_that_lays_out_its_flash_gets_a_table_that_clears_its_regions() {
+        let lib = crate::targets::library(std::path::Path::new("/nonexistent")).unwrap();
+        for id in ["esp32s3", "esp32c6"] {
+            let t = &lib[id];
+            let csv = super::render_partitions(t).expect(id);
+            let (off, size) = (
+                t.memory.image_offset.unwrap(),
+                t.memory.image_kib.unwrap() * 1024,
+            );
+            assert!(
+                csv.contains(&format!("factory,  app,  factory, {off:#x}, {size:#x}")),
+                "{csv}"
+            );
+            // More than the old 1 MiB, and clear of storage and config.
+            assert!(size > 1024 * 1024);
+            assert!(
+                u64::from(off) + u64::from(size) <= u64::from(t.storage.as_ref().unwrap().offset)
+            );
+            assert!(t.problems().is_empty(), "{:?}", t.problems());
+        }
+        assert!(super::render_partitions(&lib["rp2040"]).is_none());
+    }
+
     use super::*;
 
     fn unit(program: &str, target: &str, board: &str, nodes: &[&str]) -> Unit {

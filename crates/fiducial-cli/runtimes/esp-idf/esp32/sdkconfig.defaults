@@ -9,5 +9,11 @@ CONFIG_ESP_TASK_WDT_TIMEOUT_S=5
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_MQTT_TRANSPORT_WEBSOCKET=y
 CONFIG_MQTT_TRANSPORT_WEBSOCKET_SECURE=y
-# The image must fit the 1 MiB application partition: build the C side for size.
+# The application partition is the one `fid build` writes in `partitions.csv`
+# (all the flash up to the storage region), not the default 1 MiB; the table
+# runs past 2 MiB, so the flash size is the 4 MiB the config region assumes.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# Build the C side for size anyway: a smaller image flashes faster.
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
