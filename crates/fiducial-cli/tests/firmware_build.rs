@@ -640,7 +640,7 @@ fn an_esp_idf_unit_links_a_std_binary_with_the_boards_nets() {
     assert!(board_rs.contains("pins.gpio0"), "{board_rs}");
     let cfg = std::fs::read_to_string(ws.join(".cargo/config.toml")).unwrap();
     assert!(cfg.contains("linker = \"ldproxy\""), "{cfg}");
-    let elf = ws.join("target/riscv32imac-esp-espidf/release/example-esp32c6-seeed-xiao-esp32c6");
+    let elf = ws.join("target/example-esp32c6-seeed-xiao-esp32c6/riscv32imac-esp-espidf/release/example-esp32c6-seeed-xiao-esp32c6");
     let bytes = std::fs::read(&elf).unwrap_or_else(|_| panic!("no {}", elf.display()));
     assert_eq!(&bytes[..4], b"\x7FELF");
 }
