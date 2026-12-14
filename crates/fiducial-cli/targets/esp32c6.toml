@@ -86,9 +86,12 @@ RUSTC_BOOTSTRAP = "1"
 
 [memory]
 ram_kib = 512
-# The default partition table gives the application 1 MiB; a larger image does not
-# flash with it.
-image_kib = 1024
+# The partition table `fid build` writes next to each unit (`partitions.csv`) gives
+# the application everything from `image_offset` up to the storage region, rounded
+# down to 64 KiB, so the image may use the flash instead of the default 1 MiB.
+# `fid flash` hands it to the flasher, so the chip is laid out as the build assumed.
+image_offset = 0x10000
+image_kib    = 3968
 
 [facts]
 adc_bits        = 12
@@ -100,13 +103,13 @@ native_usb      = true
 # the same serial port; the arguments are `espflash`'s.
 [flasher.native-usb]
 tool      = "espflash"
-flash     = ["flash", "--port", "{port}", "{binary}"]
+flash     = ["flash", "--port", "{port}", "--partition-table", "{partitions}", "{binary}"]
 monitor   = ["monitor", "--port", "{port}"]
 provision = ["write-bin", "--port", "{port}", "{address}", "{file}"]
 
 [flasher.uart-bridge]
 tool      = "espflash"
-flash     = ["flash", "--port", "{port}", "{binary}"]
+flash     = ["flash", "--port", "{port}", "--partition-table", "{partitions}", "{binary}"]
 monitor   = ["monitor", "--port", "{port}"]
 provision = ["write-bin", "--port", "{port}", "{address}", "{file}"]
 

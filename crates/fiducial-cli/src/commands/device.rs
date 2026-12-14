@@ -87,6 +87,17 @@ fn binary_of(r: &Resolved, given: &Option<String>) -> Option<String> {
     })
 }
 
+/// The partition table the target lays its flash out with, written to a file the
+/// flasher can read; the same text `fid build` writes next to the unit, because
+/// both are a function of the target's row.
+fn partitions_of(r: &Resolved) -> Option<(String, std::path::PathBuf)> {
+    let csv = firmware::render_partitions(&r.target)?;
+    let dir = tempfile_dir().ok()?;
+    let path = dir.join(firmware::PARTITIONS_FILE);
+    std::fs::write(&path, csv).ok()?;
+    Some((path.display().to_string(), dir))
+}
+
 fn run_tool(tool: &str, args: &[String], dry: bool) -> Result<()> {
     println!("  $ {tool} {}", args.join(" "));
     if dry {
@@ -134,13 +145,19 @@ pub fn flash(c: Common) -> Result<()> {
             r.unit.name
         );
     };
+    let table = partitions_of(&r);
     let vars = Vars {
         port: c.port,
         binary: Some(binary),
         file: None,
+        partitions: table.as_ref().map(|(p, _)| p.clone()),
     };
-    let (tool, args) = flash::command(&r.target, &r.connection, Action::Flash, &vars)?;
-    run_tool(&tool, &args, c.dry_run)
+    let result = flash::command(&r.target, &r.connection, Action::Flash, &vars)
+        .and_then(|(tool, args)| run_tool(&tool, &args, c.dry_run));
+    if let Some((_, dir)) = table {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    result
 }
 
 pub fn monitor(c: Common) -> Result<()> {
@@ -153,6 +170,7 @@ pub fn monitor(c: Common) -> Result<()> {
         port: c.port,
         binary: binary_of(&r, &c.binary),
         file: None,
+        partitions: None,
     };
     let (tool, args) = flash::command(&r.target, &r.connection, Action::Monitor, &vars)?;
     run_tool(&tool, &args, c.dry_run)
@@ -226,6 +244,7 @@ pub fn provision(o: ProvisionOptions) -> Result<()> {
         port: c.port.clone(),
         binary: None,
         file: Some(path.display().to_string()),
+        partitions: None,
     };
     let result = flash::command(&r.target, &r.connection, Action::Provision, &vars)
         .and_then(|(tool, args)| run_tool(&tool, &args, c.dry_run));
