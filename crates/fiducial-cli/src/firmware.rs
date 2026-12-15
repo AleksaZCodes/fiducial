@@ -663,6 +663,20 @@ pub fn render_runner_main(r: &Runner) -> Option<(String, String)> {
     Some((main, board))
 }
 
+/// Cargo's target directory for a unit. An `esp-idf` unit has its own: the ESP-IDF
+/// build and the link arguments the build script leaves in it belong to one
+/// program's configuration, and a second unit built into the same directory
+/// links against files that are not there (found in CI: `ldproxy` failing with
+/// "No such file or directory" on the second of two units).
+pub fn target_dir(root: &std::path::Path, group: &str, unit: &Unit) -> std::path::PathBuf {
+    let base = root.join(BUILD_DIR).join(group).join("target");
+    if unit.runtime == "esp-idf" {
+        base.join(&unit.name)
+    } else {
+        base
+    }
+}
+
 /// The file name of the partition table a unit's build writes.
 pub const PARTITIONS_FILE: &str = "partitions.csv";
 
@@ -1129,6 +1143,30 @@ pub fn plan(root: &Path) -> Result<(Vec<Group>, BTreeMap<String, Target>)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_idf_unit_builds_in_its_own_target_directory_and_others_share_one() {
+        let u = |name: &str, runtime: &str| super::Unit {
+            name: name.into(),
+            program: "p".into(),
+            runtime: runtime.into(),
+            target: "t".into(),
+            board: "b".into(),
+            nodes: vec![],
+            nets: vec![],
+            ways: vec![],
+            buses: vec![],
+        };
+        let root = std::path::Path::new("/r");
+        assert_eq!(
+            super::target_dir(root, "g", &u("a", "esp-idf")),
+            root.join(super::BUILD_DIR).join("g/target/a")
+        );
+        assert_eq!(
+            super::target_dir(root, "g", &u("a", "embassy")),
+            root.join(super::BUILD_DIR).join("g/target")
+        );
+    }
+
     #[test]
     fn a_target_that_lays_out_its_flash_gets_a_table_that_clears_its_regions() {
         let lib = crate::targets::library(std::path::Path::new("/nonexistent")).unwrap();
