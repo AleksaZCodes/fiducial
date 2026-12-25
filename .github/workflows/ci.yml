@@ -480,6 +480,7 @@ jobs:
         with:
           name: sensor-stick-manufacturing
           path: examples/sensor-stick/hardware/build/
+          retention-days: 3
 
   # ── Types pipeline: generate TS types from Rust, verify freshness ──────────
   #

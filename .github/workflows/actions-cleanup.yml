@@ -1,0 +1,31 @@
+name: actions-cleanup
+# Keeps Actions storage small: deletes artifacts older than 2 days and caches
+# not used for 7 days. Weekly, and on demand.
+on:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Delete old artifacts
+        run: |
+          cutoff=$(date -u -d '2 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          gh api --paginate "repos/$REPO/actions/artifacts?per_page=100" \
+            --jq ".artifacts[] | select(.created_at < \"$cutoff\") | .id" |
+          while read -r id; do gh api -X DELETE "repos/$REPO/actions/artifacts/$id" >/dev/null || true; done
+      - name: Delete stale caches
+        run: |
+          cutoff=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          gh api --paginate "repos/$REPO/actions/caches?per_page=100" \
+            --jq ".actions_caches[] | select(.last_accessed_at < \"$cutoff\") | .id" |
+          while read -r id; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
